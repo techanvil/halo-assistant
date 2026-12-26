@@ -1,0 +1,24 @@
+# Open WebUI: chat and voice front end for the halo-models servers. Installed by install.sh
+# (@REPO@ is replaced with the repo path). Reach it with: ssh -L 3000:127.0.0.1:3000 <host>
+[Unit]
+Description=Open WebUI (halo-assistant)
+Wants=open-terminal.service
+After=open-terminal.service
+
+[Container]
+ContainerName=open-webui
+# v0.14.3-slim, pinned by digest (no bundled Whisper/embeddings: speech goes to halo-models)
+Image=ghcr.io/open-webui/open-webui@sha256:87153f4ecd1ac8fff2fdb730b94f381ca63fd0f26b4d9a0bdb165cbfbb97dba7
+# pasta maps 169.254.1.3 inside the container to the host's 127.0.0.1, where the models listen
+Network=pasta:--map-host-loopback,169.254.1.3
+PublishPort=127.0.0.1:3000:8080
+Volume=open-webui:/app/backend/data
+EnvironmentFile=@REPO@/config/open-webui.env
+EnvironmentFile=@REPO@/.env
+
+[Service]
+Restart=on-failure
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

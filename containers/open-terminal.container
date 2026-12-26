@@ -1,0 +1,24 @@
+# Open Terminal: the sandbox where the assistant runs commands and writes throwaway code.
+# Default pasta network: internet access (pip/npm installs), but no access to the host's
+# 127.0.0.1 services. Nothing from the host is mounted; files live in the open-terminal volume.
+[Unit]
+Description=Open Terminal sandbox (halo-assistant)
+
+[Container]
+ContainerName=open-terminal
+# 0.19.4, pinned by digest
+Image=ghcr.io/open-webui/open-terminal@sha256:0459a16ffe2405a36d0c9b968eec8af357906f141697ff3c3daaf2008cb8768f
+PublishPort=127.0.0.1:8000:8000
+Volume=open-terminal:/home/user
+# Only its own API key: never the Open WebUI or Exa keys, which code in the sandbox could read.
+EnvironmentFile=%h/.config/halo-assistant/open-terminal.env
+# Drop every capability except CAP_SETGID, which the image's python3-ot is built to need (it
+# won't start without it). The image's passwordless sudo then gives uid 0 without capabilities.
+DropCapability=all
+AddCapability=CAP_SETGID
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

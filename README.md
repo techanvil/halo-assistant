@@ -1,0 +1,52 @@
+# halo-assistant
+
+A voice assistant on the Strix Halo box, built on the model servers from
+[`halo-models`](../halo-models). It currently runs as a **trial of [Open WebUI](https://openwebui.com)**:
+chat and voice mode, web search through Exa, and a sandboxed terminal for throwaway coding. Spotify
+comes next, through an MCP server. Whether to keep Open WebUI or build our own voice-first app is
+decided after the trial; findings go in [docs/trial.md](docs/trial.md).
+
+## Pieces
+
+| Container | Port (127.0.0.1) | What |
+|---|---|---|
+| `open-webui` | 3000 | Open WebUI v0.14.3 (slim image). Uses Qwen4 (:8080), speech-to-text (:8081) and Kokoro (:8085) from halo-models |
+| `open-terminal` | 8000 | Open Terminal 0.19.4: the sandbox the model runs commands in |
+
+Both are podman quadlets (systemd user services), with images pinned by digest.
+
+- **Open WebUI networking:** it reaches the host's 127.0.0.1 through pasta's host-loopback mapping, which appears as `169.254.1.3` inside the container.
+- **What the sandbox can reach:** the internet, so pip and npm installs work, but **not** the host's 127.0.0.1 services. It can still reach other machines on your LAN.
+- **What the sandbox has:** nothing from the host is mounted, only its own volume. Its only key is its own API key. It runs with every capability dropped except CAP_SETGID, which its Python needs to start.
+
+## Setup
+
+```
+halo up assistant        # Qwen4, speech-to-text and Kokoro (from halo-models)
+./install.sh             # creates .env with random keys, installs and starts the containers
+ssh -L 3000:127.0.0.1:3000 <this host>   # on your laptop, then open http://localhost:3000
+```
+
+Then, once, in the browser (the first account created becomes the admin):
+
+1. **Web search:** put your Exa key in `.env` (`EXA_API_KEY=...`), re-run `./install.sh`, and check Admin Settings → Web Search. Settings are saved in Open WebUI's database on the first start, so after that, changes made in the UI win over `config/open-webui.env`.
+2. **Sandbox:** in Settings → Integrations → Machines, add `http://169.254.1.3:8000`, auth Bearer, with the key from `OPEN_TERMINAL_API_KEY` in `.env`.
+3. **Model:** in Workspace → Models → `qwen4-35b-a3b` → Advanced Params:
+   - Function Calling: Native.
+   - Reasoning effort: `none` for voice, or `low`.
+   - Turn on Builtin Tools and the machine under Features.
+4. **Voice:** the microphone needs a secure page; `http://localhost` through the tunnel counts. Voice mode uses Qwen3-ASR to transcribe and Kokoro `bm_george` to speak.
+
+## GPU and NPU
+
+Heavy GPU work and NPU work at the same time can hang Strix Halo machines (see halo-models
+`docs/notes.md`). Voice mode runs one step at a time: speech-to-text on the NPU, then the LLM on
+the GPU, then Kokoro on the CPU. So this setup never overlaps the GPU and NPU. Don't point Open
+WebUI's TTS at the cloned voices (NPU) while trying long replies.
+
+## Stopping
+
+```
+systemctl --user stop open-webui open-terminal
+halo down
+```

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Install or update the halo-assistant containers as systemd user services (podman quadlets),
+# then start them. Safe to re-run. Chat and speech also need the model servers:
+#   halo up assistant
+set -euo pipefail
+REPO="$(cd "$(dirname "$0")" && pwd)"
+QUADLETS="$HOME/.config/containers/systemd"
+PRIVATE="$HOME/.config/halo-assistant"
+mkdir -p "$QUADLETS" "$PRIVATE"; chmod 700 "$PRIVATE"
+
+# Secrets: create .env with random keys the first time; add EXA_API_KEY yourself.
+if [ ! -f "$REPO/.env" ]; then
+  ( umask 077
+    sed -e "s/^WEBUI_SECRET_KEY=$/WEBUI_SECRET_KEY=$(openssl rand -hex 32)/" \
+        -e "s/^OPEN_TERMINAL_API_KEY=$/OPEN_TERMINAL_API_KEY=$(openssl rand -hex 32)/" \
+        "$REPO/.env.example" > "$REPO/.env" )
+  echo "Created .env with random keys. Add EXA_API_KEY to it for web search, then re-run."
+fi
+chmod 600 "$REPO/.env"
+# The sandbox only gets its own key.
+( umask 077; grep '^OPEN_TERMINAL_API_KEY=' "$REPO/.env" > "$PRIVATE/open-terminal.env" )
+
+for f in "$REPO"/containers/*.container; do
+  sed "s|@REPO@|$REPO|g" "$f" > "$QUADLETS/$(basename "$f")"
+done
+systemctl --user daemon-reload
+systemctl --user restart open-terminal.service open-webui.service
+echo "Started. Open WebUI: http://localhost:3000 (from a laptop: ssh -L 3000:127.0.0.1:3000 <host>)"
+echo "Status: systemctl --user status open-webui open-terminal"
