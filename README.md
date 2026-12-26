@@ -8,10 +8,10 @@ decided after the trial; findings go in [docs/trial.md](docs/trial.md).
 
 ## Pieces
 
-| Container | Port (127.0.0.1) | What |
+| Container | Port | What |
 |---|---|---|
-| `open-webui` | 3000 | Open WebUI v0.14.3 (slim image). Uses Qwen4 (:8080), speech-to-text (:8081) and Kokoro (:8085) from halo-models |
-| `open-terminal` | 8000 | Open Terminal 0.19.4: the sandbox the model runs commands in |
+| `open-webui` | 3000 (all interfaces) | Open WebUI v0.14.3 (slim image). Uses Qwen4 (:8080), speech-to-text (:8081) and Kokoro (:8085) from halo-models |
+| `open-terminal` | 8000 (127.0.0.1) | Open Terminal 0.19.4: the sandbox the model runs commands in |
 
 Both are podman quadlets (systemd user services), with images pinned by digest.
 
@@ -26,6 +26,10 @@ halo up assistant        # Qwen4, speech-to-text and Kokoro (from halo-models)
 ./install.sh             # creates .env with random keys, installs and starts the containers
 ssh -L 3000:127.0.0.1:3000 <this host>   # on your laptop, then open http://localhost:3000
 ```
+
+Open WebUI also listens on the LAN (`http://<this host>:3000`), but only for text: browsers allow the
+microphone only on HTTPS or `localhost`, so use the tunnel for voice. New accounts wait as
+"pending" until the admin approves them (check Admin Settings → General → Default User Role).
 
 Then, once, in the browser (the first account created becomes the admin):
 
