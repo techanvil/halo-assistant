@@ -18,6 +18,9 @@ PublishPort=3000:8080
 Volume=open-webui:/app/backend/data
 EnvironmentFile=@REPO@/config/open-webui.env
 EnvironmentFile=@REPO@/.env
+# Shorten voice mode's end-of-speech wait (VOICE_SILENCE_MS), then start as the image does.
+Volume=@REPO@/containers/patch-voice-silence.py:/patch-voice-silence.py:ro
+Exec=bash -c "python3 -I /patch-voice-silence.py; exec bash start.sh"
 
 [Service]
 Restart=on-failure

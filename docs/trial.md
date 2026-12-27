@@ -17,6 +17,7 @@ a sandbox), or whether to build our own voice-first app on the same servers and 
   - `--userns=auto` needs a bigger subuid range than the 65,536 here.
   - So inside the container, sudo still gives uid 0, but with no capabilities.
 - **TTS:** Open WebUI (slim) passes the TTS server's `Content-Type` through, so Kokoro's WAV is served as-is.
+- **Voice mode's end-of-speech wait:** cut from Open WebUI's hard-coded 2 s to 800 ms by patching the frontend at container start (2026-12-27; see the README).
 
 ## To judge
 

@@ -41,6 +41,15 @@ Then, once, in the browser (the first account created becomes the admin):
    - Turn on Builtin Tools and the machine under Features.
 4. **Voice:** the microphone needs a secure page; `http://localhost` through the tunnel counts. Voice mode uses Qwen3-ASR to transcribe and Kokoro `bm_george` to speak.
 
+## Voice mode's silence wait
+
+Open WebUI waits for 2 s of silence before it decides you've finished speaking, and has no setting
+for it: the value is hard-coded in its built frontend. `containers/patch-voice-silence.py` changes it
+each time the container starts, to `VOICE_SILENCE_MS` in `config/open-webui.env` (currently 800).
+
+- **Changing it:** edit the value (300-5000; 2000 turns the patch off), run `systemctl --user restart open-webui`, then reload the page. Raise it if voice mode cuts you off mid-sentence.
+- **After upgrading Open WebUI:** check that the patch still applies with `podman logs open-webui | grep patch-voice-silence`. If the frontend code has changed, it logs a warning, Open WebUI starts unpatched and the wait goes back to 2 s.
+
 ## GPU and NPU
 
 Heavy GPU work and NPU work at the same time can hang Strix Halo machines (see halo-models
