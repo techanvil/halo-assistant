@@ -1,0 +1,7 @@
+# First configuration for Home Assistant, copied into its volume once by install.sh. After that,
+# edit it in the volume (/config/configuration.yaml in the container) or use the UI.
+default_config:
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml

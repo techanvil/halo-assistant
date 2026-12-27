@@ -12,8 +12,9 @@ decided after the trial; findings go in [docs/trial.md](docs/trial.md).
 |---|---|---|
 | `open-webui` | 3000 (all interfaces) | Open WebUI v0.14.3 (slim image). Uses Qwen4 (:8080), speech-to-text (:8081) and Kokoro (:8085) from halo-models |
 | `open-terminal` | 8000 (127.0.0.1) | Open Terminal 0.19.4: the sandbox the model runs commands in |
+| `home-assistant` | 8123 (all interfaces) | Home Assistant 2026.12.3, the hub for an Echo Dot 2 running [echo-dot-assist](https://github.com/Gamer92000/echo-dot-assist). Not connected to the models yet |
 
-Both are podman quadlets (systemd user services), with images pinned by digest.
+All are podman quadlets (systemd user services), with images pinned by digest.
 
 - **Open WebUI networking:** it reaches the host's 127.0.0.1 through pasta's host-loopback mapping, which appears as `169.254.1.3` inside the container.
 - **What the sandbox can reach:** the internet, so pip and npm installs work, but **not** services on the host, even those on 0.0.0.0. Its traffic is tied to the `enp191s0` interface; change that in `containers/open-terminal.container` if the machine moves to wifi. It can still reach other machines on your LAN.
@@ -60,6 +61,6 @@ WebUI's TTS at the cloned voices (NPU) while trying long replies.
 ## Stopping
 
 ```
-systemctl --user stop open-webui open-terminal
+systemctl --user stop open-webui open-terminal home-assistant
 halo down
 ```

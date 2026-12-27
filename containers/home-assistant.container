@@ -1,0 +1,21 @@
+# Home Assistant: the hub for the Echo Dot voice satellite (echo-dot-assist).
+[Unit]
+Description=Home Assistant (halo-assistant)
+
+[Container]
+ContainerName=home-assistant
+# 2026.12.3, pinned by digest
+Image=ghcr.io/home-assistant/home-assistant@sha256:c4db5b6ae253e6484e896265cce937feb9abfa4e89eb5b27e744f5fa04d24aeb
+# The host's own network, so it can discover the Echo (mDNS) and reach the model servers on 127.0.0.1.
+# Listens on every interface, port 8123: the Echo fetches spoken replies from it. Create the owner
+# account straight after installing, because whoever opens it first gets to.
+Network=host
+Volume=home-assistant:/config
+Environment=TZ=Europe/London
+
+[Service]
+Restart=on-failure
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

@@ -23,7 +23,15 @@ chmod 600 "$REPO/.env"
 for f in "$REPO"/containers/*.container; do
   sed "s|@REPO@|$REPO|g" "$f" > "$QUADLETS/$(basename "$f")"
 done
+# Home Assistant: give its volume a first configuration, once.
+HA_IMAGE="$(sed -n 's/^Image=//p' "$REPO/containers/home-assistant.container")"
+podman run --rm -i --network none -v home-assistant:/config --entrypoint sh "$HA_IMAGE" -c '
+  [ -e /config/configuration.yaml ] && exit 0
+  cat > /config/configuration.yaml && touch /config/automations.yaml /config/scripts.yaml /config/scenes.yaml
+' < "$REPO/config/home-assistant.yaml"
+
 systemctl --user daemon-reload
-systemctl --user restart open-terminal.service open-webui.service
+systemctl --user restart open-terminal.service open-webui.service home-assistant.service
 echo "Started. Open WebUI: http://localhost:3000 (from a laptop: ssh -L 3000:127.0.0.1:3000 <host>)"
-echo "Status: systemctl --user status open-webui open-terminal"
+echo "Home Assistant: http://<host>:8123 (new install: create the owner account now, the first visitor gets it)"
+echo "Status: systemctl --user status open-webui open-terminal home-assistant"
