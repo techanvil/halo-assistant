@@ -11,6 +11,10 @@ Image=ghcr.io/home-assistant/home-assistant@sha256:c4db5b6ae253e6484e896265cce93
 # account straight after installing, because whoever opens it first gets to.
 Network=host
 Volume=home-assistant:/config
+# Settings kept in this repo, such as web search.
+Volume=@REPO@/config/home-assistant-packages:/config/packages:ro
+# Only the Exa key, not the rest of .env.
+EnvironmentFile=%h/.config/halo-assistant/home-assistant.env
 Environment=TZ=Europe/London
 
 [Service]

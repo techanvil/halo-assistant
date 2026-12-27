@@ -19,6 +19,8 @@ fi
 chmod 600 "$REPO/.env"
 # The sandbox only gets its own key.
 ( umask 077; grep '^OPEN_TERMINAL_API_KEY=' "$REPO/.env" > "$PRIVATE/open-terminal.env" )
+# Home Assistant only gets the Exa key, for web search.
+( umask 077; grep '^EXA_API_KEY=' "$REPO/.env" > "$PRIVATE/home-assistant.env" || : > "$PRIVATE/home-assistant.env" )
 
 for f in "$REPO"/containers/*.container; do
   sed "s|@REPO@|$REPO|g" "$f" > "$QUADLETS/$(basename "$f")"

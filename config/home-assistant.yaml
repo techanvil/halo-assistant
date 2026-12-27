@@ -2,6 +2,10 @@
 # edit it in the volume (/config/configuration.yaml in the container) or use the UI.
 default_config:
 
+# Read-only, from config/home-assistant-packages in the halo-assistant repo.
+homeassistant:
+  packages: !include_dir_named packages
+
 automation: !include automations.yaml
 script: !include scripts.yaml
 scene: !include scenes.yaml

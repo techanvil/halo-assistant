@@ -59,6 +59,13 @@ Heavy GPU work and NPU work at the same time can hang Strix Halo machines (see h
 the GPU, then Kokoro on the CPU. So this setup never overlaps the GPU and NPU. Don't point Open
 WebUI's TTS at the cloned voices (NPU) while trying long replies.
 
+## Web search on the Echo
+
+`config/home-assistant-packages/web_search.yaml` adds a script that searches with Exa (`EXA_API_KEY` in
+`.env`). Qwen4 can only use it once it's exposed: Settings → Voice assistants → Expose → add "Web search".
+The assistant's instructions should also tell it to search for anything recent. Searches cost about $4 per
+1,000. Web pages are untrusted text, so don't expose locks, alarms or similar to Assist without thinking about it.
+
 ## Starting at boot
 
 `install.sh` sets the containers and the model servers (`halo up assistant`) to start at boot. User
