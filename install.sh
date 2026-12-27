@@ -37,8 +37,14 @@ podman run --rm -i --network none -v home-assistant:/config --entrypoint sh "$HA
 mkdir -p "$HOME/.config/systemd/user"
 cp "$REPO/systemd/halo-assistant-models.service" "$HOME/.config/systemd/user/"
 
+# The voice assistant's Python sandbox: systemd holds its port and starts the container when needed.
+podman build -q -t localhost/halo-code-runner:latest "$REPO/containers/code-runner"
+cp "$REPO/systemd/code-runner.socket" "$HOME/.config/systemd/user/"
+
 systemctl --user daemon-reload
 systemctl --user enable --quiet halo-assistant-models.service
+systemctl --user enable --now --quiet code-runner.socket
+systemctl --user try-restart code-runner.service
 systemctl --user restart open-terminal.service open-webui.service home-assistant.service speech-bridge.service
 echo "Started. Open WebUI: http://localhost:3000 (from a laptop: ssh -L 3000:127.0.0.1:3000 <host>)"
 echo "Home Assistant: http://<host>:8123 (new install: create the owner account now, the first visitor gets it)"

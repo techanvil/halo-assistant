@@ -1,0 +1,27 @@
+# Code runner: runs short Python programs for the voice assistant (containers/code-runner/server.py).
+# It has no network: systemd listens on 127.0.0.1:8010 (systemd/code-runner.socket) and passes the
+# connection in. The image is built by install.sh.
+[Unit]
+Description=Python sandbox for the voice assistant (halo-assistant)
+Requires=code-runner.socket
+After=code-runner.socket
+
+[Container]
+ContainerName=code-runner
+Image=localhost/halo-code-runner:latest
+Pull=never
+Network=none
+Environment=TZ=Europe/London
+ReadOnly=true
+ReadOnlyTmpfs=false
+Tmpfs=/work:rw,size=64m,mode=1777,nosuid,nodev
+# The server needs these three to start programs as "nobody" and stop them; the programs get none.
+DropCapability=all
+AddCapability=CAP_SETUID CAP_SETGID CAP_KILL
+NoNewPrivileges=true
+PidsLimit=64
+PodmanArgs=--memory=512m --memory-swap=512m --cpus=2
+
+[Service]
+Restart=on-failure
+RestartSec=2

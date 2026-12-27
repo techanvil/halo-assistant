@@ -1,0 +1,6 @@
+# python:3.13-slim, pinned by digest
+FROM docker.io/library/python@sha256:493c6c74ffc9a9c235ac232846b1fef2820e08dcdf3ac3218b31a9ca074ff66d
+COPY requirements.txt /
+RUN pip install --no-cache-dir --root-user-action=ignore --disable-pip-version-check -r /requirements.txt
+COPY server.py /
+CMD ["python", "-I", "/server.py"]

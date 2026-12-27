@@ -14,6 +14,7 @@ decided after the trial; findings go in [docs/trial.md](docs/trial.md).
 | `open-terminal` | 8000 (127.0.0.1) | Open Terminal 0.19.4: the sandbox the model runs commands in |
 | `home-assistant` | 8123 (all interfaces) | Home Assistant 2026.12.3, the hub for an Echo Dot 2 running [echo-dot-assist](https://github.com/Gamer92000/echo-dot-assist). It uses Qwen4 through its llama.cpp integration (`http://127.0.0.1:8080/v1`) and speech through the bridge |
 | `speech-bridge` | 10300 (127.0.0.1) | [wyoming_openai](https://github.com/roryeckel/wyoming_openai) 0.11.0: gives Home Assistant the halo-models speech-to-text and Kokoro over the Wyoming protocol. Settings in `config/speech-bridge.env` |
+| `code-runner` | 8010 (127.0.0.1) | Runs short Python programs for the Echo. No network, no files, 10 seconds, 512 MB, 2 cores |
 
 All are podman quadlets (systemd user services), with images pinned by digest.
 
@@ -66,6 +67,17 @@ WebUI's TTS at the cloned voices (NPU) while trying long replies.
 The assistant's instructions should also tell it to search for anything recent. Searches cost about $4 per
 1,000. Web pages are untrusted text, so don't expose locks, alarms or similar to Assist without thinking about it.
 
+## Calculations on the Echo
+
+`config/home-assistant-packages/run_python.yaml` lets Qwen4 write a short Python program and run it in the
+`code-runner` container (`containers/code-runner/server.py`). Expose "Run Python" to Assist, as for web search.
+
+The container has no network: systemd listens on 127.0.0.1:8010 (`systemd/code-runner.socket`) and passes it the
+connection. Programs run as an unprivileged user, one at a time, and everything they start or write is removed
+afterwards. When idle it uses about 16 MB.
+
+On 7 harder sums (2026-12-27), Qwen4 was right with and without it, but took 0.9-2.3 s with it and 1.9-8.5 s without.
+
 ## Starting at boot
 
 `install.sh` sets the containers and the model servers (`halo up assistant`) to start at boot. User
@@ -85,6 +97,6 @@ If something doesn't come up:
 ## Stopping
 
 ```
-systemctl --user stop open-webui open-terminal home-assistant speech-bridge
+systemctl --user stop open-webui open-terminal home-assistant speech-bridge code-runner.socket code-runner
 halo down
 ```

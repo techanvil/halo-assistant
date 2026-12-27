@@ -1,0 +1,42 @@
+# Lets the voice assistant work things out with Python, in the code-runner container: no network, no
+# files, 10 seconds. Offered to the language model once the script is exposed to Assist.
+rest_command:
+  run_python:
+    url: http://127.0.0.1:8010/run
+    method: post
+    timeout: 30
+    content_type: application/json
+    payload: >-
+      {{ {"code": code} | to_json }}
+
+script:
+  run_python:
+    alias: Run Python
+    description: >-
+      Run a short Python 3 program and get back what it prints. Use it for any arithmetic beyond the
+      trivial, and for percentages, money, dates, counting, conversions, random choices and working
+      through data. Not for general knowledge. numpy, pandas and sympy are installed. There is no
+      internet access, nothing is kept between runs, and it stops after 10 seconds. If it returns an
+      error, fix the program and run it again.
+    icon: mdi:language-python
+    mode: queued
+    fields:
+      code:
+        name: Code
+        description: The complete Python program. Print the result.
+        required: true
+        selector:
+          text:
+            multiline: true
+    sequence:
+      - action: rest_command.run_python
+        data:
+          code: "{{ code }}"
+        response_variable: run
+        continue_on_error: true
+      - variables:
+          answer: >-
+            {% if run is defined and run.status == 200 %}{{ run.content }}
+            {% else %}{{ {"error": "The Python sandbox isn't available. Tell the user you couldn't run the calculation."} }}{% endif %}
+      - stop: Program finished
+        response_variable: answer
