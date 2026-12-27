@@ -21,7 +21,7 @@ a sandbox), or whether to build our own voice-first app on the same servers and 
 
 ## To judge
 
-- [ ] Time from the end of speaking to first audio in voice mode
+- [x] Time from the end of speaking to first audio in voice mode
 - [ ] Quick commands ("pause", "next track"): everything goes through the LLM
 - [ ] Search answers with Exa: quality, freshness, speed
 - [ ] Spotify through an MCP server (not set up yet; needs a Spotify developer app)
@@ -30,4 +30,30 @@ a sandbox), or whether to build our own voice-first app on the same servers and 
 
 ## Findings
 
-(fill in as we go)
+### Where it ended up (2026-12-27)
+
+For voice, neither option: Home Assistant and an Echo do that job now (see [echo.md](echo.md)). Open
+WebUI stays for typed chat and for coding in the Open Terminal sandbox.
+
+### Voice mode latency
+
+From the server logs of five voice turns, before any changes. Network and playback not included.
+
+| Step | Time |
+|---|---|
+| Silence wait, hard-coded in the browser | 2.0 s |
+| Speech-to-text (NPU) | 0.5-1.2 s |
+| Chat request to first Kokoro audio | 0.6-1.4 s |
+| Usual total | about 3.2-4.4 s |
+| First turn with a cold prompt cache (14,324 tokens, 4.2 s to first token) | about 8 s |
+
+Changes made, not re-measured since:
+
+- The silence wait is 800 ms.
+- A second model entry, `Voice`: no thinking, no sandbox, and only the time, web search and memory tools (8 built-in tools instead of 22, 4.9k characters of definitions instead of 31.5k).
+- Follow-up suggestions off for every model: they used the GPU for 1.4-2.4 s after each reply.
+
+### Smaller findings
+
+- **Web search toggle:** with "Web Search in Chat" set to Always, search is on even though a new chat's toggle shows off. To make the toggle start on, tick Web Search under the model's Default Features, and set the account setting back to Default.
+- **Settings live in the database** after the first start, so later changes to `.env` or `config/open-webui.env` don't reach them. `VOICE_SILENCE_MS` is the exception.

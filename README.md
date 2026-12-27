@@ -1,10 +1,10 @@
 # halo-assistant
 
 A voice assistant on the Strix Halo box, built on the model servers from
-[`halo-models`](../halo-models). It currently runs as a **trial of [Open WebUI](https://openwebui.com)**:
-chat and voice mode, web search through Exa, and a sandboxed terminal for throwaway coding. Spotify
-comes next, through an MCP server. Whether to keep Open WebUI or build our own voice-first app is
-decided after the trial; findings go in [docs/trial.md](docs/trial.md).
+[`halo-models`](../halo-models). There are two ways in:
+
+- **An Echo Dot**, through Home Assistant: spoken questions, web search and calculations. Setup, timings and tips are in [docs/echo.md](docs/echo.md).
+- **[Open WebUI](https://openwebui.com)** in the browser: typed chat, voice mode, web search and a sandboxed terminal for throwaway coding. What we learned from trying it is in [docs/trial.md](docs/trial.md).
 
 ## Pieces
 
@@ -36,11 +36,11 @@ microphone only on HTTPS or `localhost`, so use the tunnel for voice. New accoun
 
 Then, once, in the browser (the first account created becomes the admin):
 
-1. **Web search:** put your Exa key in `.env` (`EXA_API_KEY=...`), re-run `./install.sh`, and check Admin Settings → Web Search. Settings are saved in Open WebUI's database on the first start, so after that, changes made in the UI win over `config/open-webui.env`.
+1. **Web search:** paste your Exa key under Admin Settings → Web Search. Open WebUI saves its settings in its database on the first start, so a key added to `.env` after that only reaches the Echo's web search, not Open WebUI.
 2. **Sandbox:** in Settings → Integrations → Machines, add `http://169.254.1.3:8000`, auth Bearer, with the key from `OPEN_TERMINAL_API_KEY` in `.env`.
 3. **Model:** in Workspace → Models → `qwen4-35b-a3b` → Advanced Params:
    - Function Calling: Native.
-   - Reasoning effort: `none` for voice, or `low`.
+   - Reasoning effort: `low`. For quicker voice replies, add a second entry with `none` and fewer tools (see docs/trial.md).
    - Turn on Builtin Tools and the machine under Features.
 4. **Voice:** the microphone needs a secure page; `http://localhost` through the tunnel counts. Voice mode uses Qwen3-ASR to transcribe and Kokoro `bm_george` to speak.
 
