@@ -12,7 +12,8 @@ decided after the trial; findings go in [docs/trial.md](docs/trial.md).
 |---|---|---|
 | `open-webui` | 3000 (all interfaces) | Open WebUI v0.14.3 (slim image). Uses Qwen4 (:8080), speech-to-text (:8081) and Kokoro (:8085) from halo-models |
 | `open-terminal` | 8000 (127.0.0.1) | Open Terminal 0.19.4: the sandbox the model runs commands in |
-| `home-assistant` | 8123 (all interfaces) | Home Assistant 2026.12.3, the hub for an Echo Dot 2 running [echo-dot-assist](https://github.com/Gamer92000/echo-dot-assist). Not connected to the models yet |
+| `home-assistant` | 8123 (all interfaces) | Home Assistant 2026.12.3, the hub for an Echo Dot 2 running [echo-dot-assist](https://github.com/Gamer92000/echo-dot-assist). It uses Qwen4 through its llama.cpp integration (`http://127.0.0.1:8080/v1`) and speech through the bridge |
+| `speech-bridge` | 10300 (127.0.0.1) | [wyoming_openai](https://github.com/roryeckel/wyoming_openai) 0.11.0: gives Home Assistant the halo-models speech-to-text and Kokoro over the Wyoming protocol. Settings in `config/speech-bridge.env` |
 
 All are podman quadlets (systemd user services), with images pinned by digest.
 
@@ -58,9 +59,25 @@ Heavy GPU work and NPU work at the same time can hang Strix Halo machines (see h
 the GPU, then Kokoro on the CPU. So this setup never overlaps the GPU and NPU. Don't point Open
 WebUI's TTS at the cloned voices (NPU) while trying long replies.
 
+## Starting at boot
+
+`install.sh` sets the containers and the model servers (`halo up assistant`) to start at boot. User
+services only run without a login session if lingering is on (once):
+
+```
+sudo loginctl enable-linger $USER
+```
+
+The models also need the GPU and NPU. Linux gives you those while you're logged in at the machine's own
+desktop, which automatic login takes care of here. Without automatic login, or to keep access after
+logging out of the desktop, join the `render` group (`sudo usermod -aG render $USER`, then reboot).
+
+If something doesn't come up:
+`systemctl --user status halo-assistant-models` and `halo status`.
+
 ## Stopping
 
 ```
-systemctl --user stop open-webui open-terminal home-assistant
+systemctl --user stop open-webui open-terminal home-assistant speech-bridge
 halo down
 ```

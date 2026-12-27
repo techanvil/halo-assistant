@@ -30,8 +30,14 @@ podman run --rm -i --network none -v home-assistant:/config --entrypoint sh "$HA
   cat > /config/configuration.yaml && touch /config/automations.yaml /config/scripts.yaml /config/scenes.yaml
 ' < "$REPO/config/home-assistant.yaml"
 
+# Start the model servers at boot too. Enabled but not started here, so it can't disturb a different
+# LLM you may be running now.
+mkdir -p "$HOME/.config/systemd/user"
+cp "$REPO/systemd/halo-assistant-models.service" "$HOME/.config/systemd/user/"
+
 systemctl --user daemon-reload
-systemctl --user restart open-terminal.service open-webui.service home-assistant.service
+systemctl --user enable --quiet halo-assistant-models.service
+systemctl --user restart open-terminal.service open-webui.service home-assistant.service speech-bridge.service
 echo "Started. Open WebUI: http://localhost:3000 (from a laptop: ssh -L 3000:127.0.0.1:3000 <host>)"
 echo "Home Assistant: http://<host>:8123 (new install: create the owner account now, the first visitor gets it)"
-echo "Status: systemctl --user status open-webui open-terminal home-assistant"
+echo "Status: systemctl --user status open-webui open-terminal home-assistant speech-bridge"
