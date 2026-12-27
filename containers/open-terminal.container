@@ -1,6 +1,7 @@
 # Open Terminal: the sandbox where the assistant runs commands and writes throwaway code.
-# Default pasta network: internet access (pip/npm installs), but no access to the host's
-# 127.0.0.1 services. Nothing from the host is mounted; files live in the open-terminal volume.
+# Pasta network: internet access (pip/npm installs), but no access to services on the host, whether
+# they listen on 127.0.0.1 or 0.0.0.0 (see Network=). Nothing from the host is mounted; files live
+# in the open-terminal volume.
 [Unit]
 Description=Open Terminal sandbox (halo-assistant)
 
@@ -9,6 +10,11 @@ ContainerName=open-terminal
 # 0.19.4, pinned by digest
 Image=ghcr.io/open-webui/open-terminal@sha256:0459a16ffe2405a36d0c9b968eec8af357906f141697ff3c3daaf2008cb8768f
 PublishPort=127.0.0.1:8000:8000
+# Keep the sandbox away from host services on 0.0.0.0, such as halo-models' qwen4 and SSH:
+# - map-guest-addr none: podman otherwise maps 169.254.1.2 to the host's LAN address.
+# - outbound-if: only send through the LAN interface, so the host's Docker bridge addresses
+#   (172.x.0.1) don't answer. Change enp191s0 if the machine moves to another interface (e.g. wifi).
+Network=pasta:--map-guest-addr,none,--outbound-if4,enp191s0,--outbound-if6,enp191s0
 Volume=open-terminal:/home/user
 # Only its own API key: never the Open WebUI or Exa keys, which code in the sandbox could read.
 EnvironmentFile=%h/.config/halo-assistant/open-terminal.env

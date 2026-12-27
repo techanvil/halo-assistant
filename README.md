@@ -16,7 +16,7 @@ decided after the trial; findings go in [docs/trial.md](docs/trial.md).
 Both are podman quadlets (systemd user services), with images pinned by digest.
 
 - **Open WebUI networking:** it reaches the host's 127.0.0.1 through pasta's host-loopback mapping, which appears as `169.254.1.3` inside the container.
-- **What the sandbox can reach:** the internet, so pip and npm installs work, but **not** the host's 127.0.0.1 services. It can still reach other machines on your LAN.
+- **What the sandbox can reach:** the internet, so pip and npm installs work, but **not** services on the host, even those on 0.0.0.0. Its traffic is tied to the `enp191s0` interface; change that in `containers/open-terminal.container` if the machine moves to wifi. It can still reach other machines on your LAN.
 - **What the sandbox has:** nothing from the host is mounted, only its own volume. Its only key is its own API key. It runs with every capability dropped except CAP_SETGID, which its Python needs to start.
 
 ## Setup

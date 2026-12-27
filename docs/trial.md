@@ -8,7 +8,7 @@ a sandbox), or whether to build our own voice-first app on the same servers and 
 - Open WebUI v0.14.3-slim and Open Terminal 0.19.4 run as rootless podman quadlets. halo-models provides Qwen4, Qwen3-ASR and Kokoro.
 - **Networking:** from inside the Open WebUI container, the LLM, speech-to-text, Kokoro and Open Terminal all answer at `169.254.1.3` (pasta `--map-host-loopback`). Without that option, a rootless container can't reach the host's 127.0.0.1 at all, and the sandbox relies on that.
 - **Sandbox checks:**
-  - Host model servers: unreachable, both through `169.254.1.3` and `host.containers.internal`.
+  - Host services: unreachable on every host address, including ones listening on 0.0.0.0 (SSH, Open WebUI, `qwen4`). Podman's default network lets those through at `169.254.1.2` and the Docker bridge addresses, so `open-terminal.container` turns off the first and binds outgoing traffic to the LAN interface (2026-12-27).
   - `pip install --user`: works.
   - Host files: none visible.
   - Capabilities: only `cap_setgid`.
