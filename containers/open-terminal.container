@@ -25,6 +25,9 @@ AddCapability=CAP_SETGID
 
 [Service]
 Restart=on-failure
+# At boot the LAN interface isn't ready for the first few tries. With the default 100 ms between
+# them, systemd's limit of 5 starts in 10 s is used up and it stays off.
+RestartSec=5
 
 [Install]
 WantedBy=default.target

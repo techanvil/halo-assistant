@@ -75,5 +75,4 @@ A tool is a Home Assistant script. Put a file in `config/home-assistant-packages
 
 ## Not tested yet
 
-- Starting up after a reboot
 - Qwen4 with two requests at once. It handles one at a time, so a long job elsewhere (OpenCode, Open WebUI) may delay the Echo.
