@@ -19,8 +19,20 @@ fi
 chmod 600 "$REPO/.env"
 # The sandbox only gets its own key.
 ( umask 077; grep '^OPEN_TERMINAL_API_KEY=' "$REPO/.env" > "$PRIVATE/open-terminal.env" )
-# Home Assistant only gets the Exa key, for web search.
-( umask 077; grep '^EXA_API_KEY=' "$REPO/.env" > "$PRIVATE/home-assistant.env" || : > "$PRIVATE/home-assistant.env" )
+# Home Assistant only gets the Exa key, for web search, and Sonarr's and Radarr's, for recent downloads.
+setting() { sed -n "s/^$1=//p" "$REPO/.env" | tail -n 1 | tr -d "\"'\r"; }
+( umask 077
+  {
+    grep '^EXA_API_KEY=' "$REPO/.env" || :
+    for app in SONARR:includeSeries=true\&includeEpisode=true RADARR:includeMovie=true; do
+      url="$(setting "${app%%:*}_URL")"; key="$(setting "${app%%:*}_API_KEY")"
+      if [ -n "$url" ] && [ -n "$key" ]; then
+        # Event type 3 is a finished download, moved into the library.
+        echo "${app%%:*}_HISTORY_URL=${url%/}/api/v3/history?page=1&pageSize=100&sortKey=date&sortDirection=descending&eventType=3&${app#*:}"
+        echo "${app%%:*}_API_KEY=$key"
+      fi
+    done
+  } > "$PRIVATE/home-assistant.env" )
 
 for f in "$REPO"/containers/*.container; do
   sed "s|@REPO@|$REPO|g" "$f" > "$QUADLETS/$(basename "$f")"

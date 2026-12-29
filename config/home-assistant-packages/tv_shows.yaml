@@ -1,0 +1,208 @@
+# Lets the voice assistant look things up in Sonarr: what's on, what's downloading, what's missing, one show
+# in detail, the whole library and disk space. It only reads. It needs Home Assistant's Sonarr integration,
+# and is offered to the language model once the script is exposed to Assist. Sonarr's own entities needn't be.
+# "recent" asks Sonarr itself, as the integration has no download history. install.sh builds the address, and passes
+# the key, from .env (SONARR_URL and SONARR_API_KEY). Without them the rest still works.
+rest_command:
+  sonarr_history:
+    url: !env_var SONARR_HISTORY_URL http://127.0.0.1:9/
+    method: get
+    timeout: 8
+    headers:
+      X-Api-Key: !env_var SONARR_API_KEY none
+
+script:
+  tv_shows:
+    alias: TV shows
+    description: >-
+      Look up the user's own TV shows in Sonarr, which tracks and downloads them: which episodes are on and when,
+      what is downloading, what has downloaded recently, which episodes are missing, whether they have a show or season, and disk space. "Do I
+      have The Office?" or "have I got Friends?" means a TV show. Use it
+      rather than a web search for any question about when a show the user follows is next on. For films use the
+      Films tool. For plots, cast and shows they don't have, search the web. It only looks things up: it can't add, download or play anything.
+    icon: mdi:television-classic
+    mode: parallel
+    fields:
+      about:
+        name: About
+        description: >-
+          "airing" is the episodes on today and in the coming days. "downloading" is the download queue now. "recent" is what has finished
+          downloading lately. "missing" is
+          episodes already shown but not downloaded. "show" is everything about one show: its next and latest
+          episodes and how much of each season they have. "library" is the names of all their shows.
+        required: true
+        selector:
+          select:
+            options: [airing, downloading, recent, missing, show, library, disk_space]
+      show:
+        name: Show
+        description: The show's title. Needed with "show". With airing, downloading, recent or missing, leave it out unless the user named one.
+        selector:
+          text:
+      days:
+        name: Days
+        description: Only with airing (days ahead) and recent (days back), from 1 to 30. Use 1 for today or tonight, 2 to include tomorrow or yesterday, otherwise 7.
+        selector:
+          number:
+            min: 1
+            max: 30
+    variables:
+      entry: "{{ integration_entities('sonarr') | map('config_entry_id') | select | first | default('') }}"
+      lookup: >-
+        {{ {'airing': 'upcoming', 'downloading': 'queue', 'missing': 'wanted', 'show': 'series', 'library': 'series',
+        'disk_space': 'diskspace'}.get(about, '') }}
+      # For comparing titles: no punctuation, spaces or leading "the".
+      wanted: >-
+        {{ show | default('', true) | lower | replace('&', 'and') | regex_replace('^the\\s+', '') | regex_replace('[^\\w]|_', '') }}
+      failed: {error: "Sonarr isn't answering. Tell the user you couldn't look that up just now."}
+    sequence:
+      - if: "{{ (lookup == '' and about != 'recent') or (about == 'show' and wanted == '') }}"
+        then:
+          - variables:
+              answer: {error: "Say what to look up, and which show if it's about one show."}
+          - stop: Nothing asked for
+            response_variable: answer
+      - if: "{{ about == 'recent' }}"
+        then:
+          - action: rest_command.sonarr_history
+            response_variable: history
+            continue_on_error: true
+          - if: "{{ history is not defined or history.status != 200 }}"
+            then:
+              - stop: Sonarr didn't answer
+                response_variable: failed
+          - variables:
+              answer: >-
+                {% macro day(utc) %}{% set t = utc | as_datetime | as_local %}{% set d = (now().date() - t.date()).days %}
+                {{- {0: 'today', 1: 'yesterday'}.get(d, t.strftime('%A')) }} {{ t.day }} {{ t.strftime('%B') }}{% endmacro %}
+                {% set back = [1, [30, days | default(7, true) | int(7)] | min] | max %}
+                {% set ns = namespace(groups={}, seen=[], last=none) %}
+                {% for r in history.content.records | selectattr('eventType', 'eq', 'downloadFolderImported') | selectattr('series', 'defined') | selectattr('episode', 'defined') | sort(attribute='date', reverse=true)
+                if wanted in (r.series.title | lower | replace('&', 'and') | regex_replace('^the\\s+', '') | regex_replace('[^\\w]|_', '')) %}
+                {% if ns.last is none %}{% set ns.last = r %}{% endif %}
+                {# An episode replaced by a better copy appears twice. #}
+                {% if r.episodeId not in ns.seen and (now().date() - (r.date | as_datetime | as_local).date()).days < back %}
+                {% set ns.seen = ns.seen + [r.episodeId] %}
+                {% set key = r.series.title ~ ', season ' ~ r.episode.seasonNumber %}
+                {% set g = ns.groups.get(key, {'show': key, 'episodes': [], 'latest': day(r.date)}) %}
+                {% set ns.groups = dict(ns.groups, **{key: dict(g, episodes=(g.episodes + [r.episode.episodeNumber]) | sort)}) %}
+                {% endif %}
+                {% endfor %}
+                {{ dict({'days': back, 'episodes_downloaded': ns.seen | length, 'shows': (ns.groups.values() | list)[:15]},
+                **({'last_download_before_that': ns.last.series.title ~ ' season ' ~ ns.last.episode.seasonNumber ~ ' episode ' ~ ns.last.episode.episodeNumber ~ ', ' ~ day(ns.last.date)} if ns.last and not ns.seen else {})) }}
+          - stop: Looked up
+            response_variable: answer
+      - if: "{{ entry == '' }}"
+        then:
+          - stop: Sonarr isn't set up
+            response_variable: failed
+      - action: "sonarr.get_{{ lookup }}"
+        data: >-
+          {{ dict({'entry_id': entry}, **({'days': [1, [30, days | default(7, true) | int(7)] | min] | max} if about == 'airing' else {})) }}
+        response_variable: found
+        continue_on_error: true
+      - if: "{{ found is not defined }}"
+        then:
+          - stop: Sonarr didn't answer
+            response_variable: failed
+      # One show: the same title, or else the only one containing what was said.
+      - if: "{{ about == 'show' }}"
+        then:
+          - variables:
+              matches: >-
+                {% macro norm(s) %}{{ s | lower | replace('&', 'and') | regex_replace('^the\\s+', '') | regex_replace('[^\\w]|_', '') }}{% endmacro %}
+                {% set ns = namespace(same=[], containing=[]) %}
+                {% for title in found.shows %}
+                {% set n = norm(title) %}
+                {% if n == wanted %}{% set ns.same = ns.same + [title] %}{% endif %}
+                {% if wanted in n %}{% set ns.containing = ns.containing + [title] %}{% endif %}
+                {% endfor %}
+                {{ ns.same or ns.containing }}
+          # Speech recognition garbles titles, so let the model look for the one that was meant.
+          - if: "{{ matches | length != 1 }}"
+            then:
+              - variables:
+                  answer: >-
+                    {% if matches %}
+                    {{ {'error': 'Several shows match. Ask which one the user means.', 'shows': matches[:10]} }}
+                    {% else %}
+                    {{ {'error': 'No show has that title. If one of these is clearly what the user meant, look it up again with that title. Otherwise say they do not have it.',
+                    'shows': found.shows | list | sort | batch(400) | first | default([])} }}
+                    {% endif %}
+              - stop: No single show
+                response_variable: answer
+          - variables:
+              series: "{{ dict(found.shows[matches[0]], title=matches[0]) }}"
+          - action: sonarr.get_episodes
+            data:
+              entry_id: "{{ entry }}"
+              series_id: "{{ series.id }}"
+            response_variable: episodes
+            continue_on_error: true
+          - if: "{{ episodes is not defined }}"
+            then:
+              - stop: Sonarr didn't answer
+                response_variable: failed
+      # Short results only, with days and times as they'd be spoken.
+      - variables:
+          answer: >-
+            {% macro norm(s) %}{{ s | lower | replace('&', 'and') | regex_replace('^the\\s+', '') | regex_replace('[^\\w]|_', '') }}{% endmacro %}
+            {% macro when(utc) %}{% set t = utc | as_datetime | as_local %}{% set d = (t.date() - now().date()).days %}
+            {{- {0: 'today', 1: 'tomorrow', -1: 'yesterday'}.get(d, t.strftime('%A')) }} {{ t.day }} {{ t.strftime('%B' if d | abs < 180 else '%B %Y') }} at {{ t.strftime('%H:%M') }}{% endmacro %}
+            {% macro number(e) %}season {{ e.season_number }} episode {{ e.episode_number }}{% endmacro %}
+            {% set ns = namespace(items=[], count=0, today=0, by={}, next=none, last=none, seasons={}, seen=[]) %}
+            {% if about == 'airing' %}
+            {% for e in found.episodes.values() | rejectattr('air_date_utc', 'eq', 'None') | sort(attribute='air_date_utc') if wanted in norm(e.series_title | default('')) %}
+            {% set ns.count = ns.count + 1 %}
+            {% if (e.air_date_utc | as_datetime | as_local).date() == now().date() %}{% set ns.today = ns.today + 1 %}{% endif %}
+            {% if ns.count <= 25 %}{% set ns.items = ns.items + [{'show': e.series_title | default('unknown'), 'episode': number(e), 'title': e.title,
+            'when': when(e.air_date_utc), 'downloaded': e.has_file}] %}{% endif %}
+            {% endfor %}
+            {{ {'on_today': ns.today, 'total': ns.count, 'episodes': ns.items} }}
+            {% elif about == 'downloading' %}
+            {% for d in found.shows.values() if wanted in norm(d.title) %}
+            {% set ns.count = ns.count + 1 %}
+            {% if ns.count <= 15 %}{% set ns.items = ns.items + [dict({'show': d.title,
+            'episode': 'season ' ~ d.season_number ~ ', ' ~ d.episode_count ~ ' episodes' if d.get('is_season_pack') else number({'season_number': d.season_number, 'episode_number': d.get('episode_number')}),
+            'done': d.progress | replace('%', '') | float(0) | round(0, 'floor') | int ~ '%', 'status': d.status | string},
+            **dict({'time_left': d.time_left} if d.time_left not in ['None', '00:00:00'] else {},
+            **({'problem': 'Sonarr reports a ' ~ d.tracked_download_status} if d.tracked_download_status | string | lower in ['warning', 'error'] else {})))] %}{% endif %}
+            {% endfor %}
+            {{ {'downloads': ns.items, 'total': ns.count} }}
+            {% elif about == 'missing' %}
+            {% for e in found.episodes.values() | sort(attribute='air_date_utc', reverse=true) if wanted in norm(e.series_title | default('')) %}
+            {% set ns.count = ns.count + 1 %}
+            {% set ns.by = dict(ns.by, **{e.series_title | default('unknown'): ns.by.get(e.series_title | default('unknown'), 0) + 1}) %}
+            {% if ns.count <= 10 %}{% set ns.items = ns.items + [{'show': e.series_title | default('unknown'), 'episode': number(e), 'title': e.title,
+            'shown': when(e.air_date_utc) if e.air_date_utc != 'None' else 'unknown'}] %}{% endif %}
+            {% endfor %}
+            {{ {'total': ns.count, 'most_recent': ns.items, 'missing_by_show': dict((ns.by.items() | sort(attribute='1', reverse=true) | list)[:20])} }}
+            {% elif about == 'show' %}
+            {% for e in episodes.episodes.values() | rejectattr('air_date_utc', 'eq', 'None') | sort(attribute='air_date_utc') if e.season_number > 0 %}
+            {% if e.air_date_utc | as_datetime > now() %}
+            {% if ns.next is none %}{% set ns.next = e %}{% endif %}
+            {% else %}
+            {% set ns.last = e %}
+            {% set s = ns.seasons.get('season ' ~ e.season_number, [0, 0]) %}
+            {% set ns.seasons = dict(ns.seasons, **{'season ' ~ e.season_number: [s[0] + (1 if e.has_file else 0), s[1] + 1]}) %}
+            {% endif %}
+            {% endfor %}
+            {% for s, n in ns.seasons.items() %}
+            {% set ns.by = dict(ns.by, **{s: 'all ' ~ n[1] ~ ' shown so far' if n[0] == n[1] else 'none' if n[0] == 0 else n[0] ~ ' downloaded, ' ~ (n[1] - n[0]) ~ ' missing'}) %}
+            {% endfor %}
+            {{ {'show': series.title, 'status': series.status | string, 'followed': series.monitored,
+            'next_episode': {'episode': number(ns.next), 'title': ns.next.title, 'when': when(ns.next.air_date_utc)} if ns.next else 'no date known',
+            'latest_episode': {'episode': number(ns.last), 'title': ns.last.title, 'shown': when(ns.last.air_date_utc), 'downloaded': ns.last.has_file} if ns.last else 'none shown yet',
+            'episodes_downloaded': ns.by} }}
+            {% elif about == 'library' %}
+            {{ {'total': found.shows | length, 'shows': found.shows | list | sort | batch(400) | first | default([])} }}
+            {% else %}
+            {# The same disk can appear under several folders. #}
+            {% for d in found.disks.values() if [d.free_space, d.total_space] not in ns.seen %}
+            {% set ns.seen = ns.seen + [[d.free_space, d.total_space]] %}
+            {% set ns.items = ns.items + [{'disk': d.label or d.path, 'free_gigabytes': (d.free_space / 1e9) | round | int, 'size_gigabytes': (d.total_space / 1e9) | round | int}] %}
+            {% endfor %}
+            {{ {'disks': ns.items} }}
+            {% endif %}
+      - stop: Looked up
+        response_variable: answer

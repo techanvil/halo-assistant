@@ -94,6 +94,22 @@ To save its memory (about 400 MB idle, up to 1 GB playing), turn Music Assistant
 `systemctl --user stop music-assistant`, or `mask --now` instead of `stop` to keep it off after a reboot.
 `install.sh` leaves it off if it's masked. Everything except music still works.
 
+## TV shows on the Echo
+
+`config/home-assistant-packages/tv_shows.yaml` lets Qwen4 look things up in Sonarr: what's on, what's
+downloading, what has downloaded recently, what's missing, whether you have a show or season, and disk space. It can't add or download
+anything. Add Home Assistant's Sonarr integration, then expose "TV shows" to Assist. Sonarr's own entities
+needn't be exposed.
+
+## Films on the Echo
+
+`config/home-assistant-packages/films.yaml` does the same for Radarr: whether you have a film, what's
+downloading, what's missing, what's coming out in the next 30 days, and disk space. Add the Radarr
+integration, then expose "Films" to Assist.
+
+For "what has downloaded recently?", both tools need the address and API key of Sonarr or Radarr in `.env` (see
+`.env.example`): Home Assistant's integrations have no download history. Run `./install.sh` after adding them.
+
 ## Starting at boot
 
 `install.sh` sets the containers and the model servers (`halo up assistant`) to start at boot. User

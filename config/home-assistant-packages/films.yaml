@@ -1,0 +1,188 @@
+# Lets the voice assistant look things up in Radarr: whether you have a film, what's downloading, what's missing,
+# what's coming out, the whole library and disk space. It only reads. It needs Home Assistant's Radarr integration,
+# and is offered to the language model once the script is exposed to Assist. Radarr's own entities needn't be.
+# "recent" asks Radarr itself, as the integration has no download history. install.sh builds the address, and passes
+# the key, from .env (RADARR_URL and RADARR_API_KEY). Without them the rest still works.
+rest_command:
+  radarr_history:
+    url: !env_var RADARR_HISTORY_URL http://127.0.0.1:9/
+    method: get
+    timeout: 8
+    headers:
+      X-Api-Key: !env_var RADARR_API_KEY none
+
+script:
+  films:
+    alias: Films
+    description: >-
+      Look up the user's own films (movies) in Radarr, which tracks and downloads them: whether they have a film, what
+      is downloading or has downloaded recently, which films are missing, which are coming out soon, and disk space. For TV shows use the TV shows
+      tool. If a title could be either, or the user asks what is downloading or has downloaded without saying films or TV, use both
+      tools. For plots, cast, reviews and films they don't have, search the web. It only looks things up: it can't
+      add, download or play anything.
+    icon: mdi:movie-open
+    mode: parallel
+    fields:
+      about:
+        name: About
+        description: >-
+          "film" is whether they have one film, or how its download is going. "downloading" is the download queue now. "recent" is what
+          has finished downloading lately. "missing" is films already
+          released but not downloaded. "coming_soon" is films they're waiting for that aren't released yet, with dates
+          for the next 30 days. "library" is how many films they have, and their titles.
+        required: true
+        selector:
+          select:
+            options: [film, downloading, recent, missing, coming_soon, library, disk_space]
+      film:
+        name: Film
+        description: The film's title, without the year. Only with "film", which needs it.
+        selector:
+          text:
+      days:
+        name: Days
+        description: Only with recent. How many days to look back, from 1 (just today) to 30. Normally 7.
+        selector:
+          number:
+            min: 1
+            max: 30
+    variables:
+      entry: "{{ integration_entities('radarr') | map('config_entry_id') | select | first | default('') }}"
+      wanted: >-
+        {{ film | default('', true) | lower | replace('&', 'and') | regex_replace('^the\\s+', '') | regex_replace('[^\\w]|_', '') }}
+      failed: {error: "Radarr isn't answering. Tell the user you couldn't look that up just now."}
+    sequence:
+      - if: "{{ about not in ['film', 'downloading', 'recent', 'missing', 'coming_soon', 'library', 'disk_space'] or (about == 'film' and wanted == '') }}"
+        then:
+          - variables:
+              answer: {error: "Say what to look up, and which film if it's about one film."}
+          - stop: Nothing asked for
+            response_variable: answer
+      - if: "{{ about == 'recent' }}"
+        then:
+          - action: rest_command.radarr_history
+            response_variable: history
+            continue_on_error: true
+          - if: "{{ history is not defined or history.status != 200 }}"
+            then:
+              - stop: Radarr didn't answer
+                response_variable: failed
+          - variables:
+              answer: >-
+                {% macro day(utc) %}{% set t = utc | as_datetime | as_local %}{% set d = (now().date() - t.date()).days %}
+                {{- {0: 'today', 1: 'yesterday'}.get(d, t.strftime('%A')) }} {{ t.day }} {{ t.strftime('%B') }}{% endmacro %}
+                {% set back = [1, [30, days | default(7, true) | int(7)] | min] | max %}
+                {% set ns = namespace(items=[], seen=[], last=none) %}
+                {% for r in history.content.records | selectattr('eventType', 'eq', 'downloadFolderImported') | selectattr('movie', 'defined') | sort(attribute='date', reverse=true) %}
+                {% if ns.last is none %}{% set ns.last = r %}{% endif %}
+                {# A film replaced by a better copy appears twice. #}
+                {% if r.movieId not in ns.seen and (now().date() - (r.date | as_datetime | as_local).date()).days < back %}
+                {% set ns.seen = ns.seen + [r.movieId] %}
+                {% set ns.items = ns.items + [{'film': r.movie.title, 'year': r.movie.year, 'downloaded': day(r.date)}] %}
+                {% endif %}
+                {% endfor %}
+                {{ dict({'days': back, 'total': ns.seen | length, 'films': ns.items[:15]},
+                **({'last_download_before_that': ns.last.movie.title ~ ', ' ~ day(ns.last.date)} if ns.last and not ns.seen else {})) }}
+          - stop: Looked up
+            response_variable: answer
+      - if: "{{ entry == '' }}"
+        then:
+          - stop: Radarr isn't set up
+            response_variable: failed
+      # Radarr has no disk space action, but its sensors have it: one for each films folder.
+      - if: "{{ about == 'disk_space' }}"
+        then:
+          - variables:
+              answer: >-
+                {% set ns = namespace(items=[]) %}
+                {% for s in expand(integration_entities('radarr')) if s.attributes.get('device_class') == 'data_size' and s.state | is_number %}
+                {% set ns.items = ns.items + [{'disk': s.name, 'free': s.state | float | round | int ~ ' ' ~ s.attributes.unit_of_measurement}] %}
+                {% endfor %}
+                {{ {'disks': ns.items} if ns.items else failed }}
+          - stop: Looked up
+            response_variable: answer
+      - action: "radarr.get_{{ 'queue' if about == 'downloading' else 'movies' }}"
+        data:
+          entry_id: "{{ entry }}"
+        response_variable: found
+        continue_on_error: true
+      - if: "{{ found is not defined }}"
+        then:
+          - stop: Radarr didn't answer
+            response_variable: failed
+      # A film that isn't there yet may be on its way.
+      - if: "{{ about == 'film' }}"
+        then:
+          - action: radarr.get_queue
+            data:
+              entry_id: "{{ entry }}"
+            response_variable: queue
+            continue_on_error: true
+      - variables:
+          calendar: "{{ integration_entities('radarr') | select('match', 'calendar\\.') | first | default('') }}"
+      - if: "{{ about == 'coming_soon' and calendar != '' }}"
+        then:
+          - action: calendar.get_events
+            target:
+              entity_id: "{{ calendar }}"
+            data:
+              start_date_time: "{{ today_at() }}"
+              end_date_time: "{{ today_at() + timedelta(days=31) }}"
+            response_variable: events
+            continue_on_error: true
+      - variables:
+          answer: >-
+            {% macro norm(s) %}{{ s | lower | replace('&', 'and') | regex_replace('^the\\s+', '') | regex_replace('[^\\w]|_', '') }}{% endmacro %}
+            {% set ns = namespace(items=[], same=[], containing=[], similar=[], dated=[]) %}
+            {% set films = found.movies.values() | list %}
+            {% if about == 'downloading' %}
+            {% for d in films[:15] %}
+            {% set ns.items = ns.items + [dict({'film': d.title, 'done': d.progress | replace('%', '') | float(0) | round(0, 'floor') | int ~ '%', 'status': d.status | string},
+            **dict({'time_left': d.time_left} if d.time_left not in ['None', '00:00:00'] else {},
+            **({'problem': 'Radarr reports a ' ~ d.tracked_download_status} if d.tracked_download_status | string | lower in ['warning', 'error'] else {})))] %}
+            {% endfor %}
+            {{ {'downloads': ns.items, 'total': films | length} }}
+            {% elif about == 'film' %}
+            {# The same title, else titles containing it, else ones with a word starting the same way, as speech recognition garbles titles. #}
+            {% set starts = film | string | lower | regex_findall('\\w{4,}') | reject('in', ['with', 'from', 'that', 'this', 'film', 'movie']) | map('truncate', 4, true, '', 0) | list %}
+            {% for m in films %}
+            {% set n = norm(m.title) %}
+            {% if n == wanted %}{% set ns.same = ns.same + [m] %}
+            {% elif wanted in n %}{% set ns.containing = ns.containing + [m] %}
+            {% elif m.title | lower | regex_findall('\\w{4,}') | map('truncate', 4, true, '', 0) | select('in', starts) | list %}{% set ns.similar = ns.similar + [m.title] %}{% endif %}
+            {% endfor %}
+            {% set coming = (queue | default({}, true)).get('movies', {}).values() | list %}
+            {% for m in (ns.same + ns.containing)[:12] %}
+            {% set d = coming | selectattr('movie_id', 'eq', m.id) | first | default(none) %}
+            {% set ns.items = ns.items + [{'film': m.title, 'year': m.year, 'have_it': m.has_file,
+            'status': 'downloaded' if m.has_file else 'in the download queue, ' ~ d.progress | replace('%', '') | float(0) | round(0, 'floor') | int ~ '% done' if d else 'in the library but ' ~ {'announced': 'not released yet', 'inCinemas': 'in cinemas, not out at home yet', 'released': 'not downloaded yet'}.get(m.status | string, 'not downloaded yet')
+            ~ ('' if m.monitored else ', and Radarr is not looking for it')}] %}
+            {% endfor %}
+            {% if ns.items %}{{ {'films': ns.items, 'total': ns.same | length + ns.containing | length} }}
+            {% elif ns.similar %}{{ {'error': 'No film has that title. If one of these is clearly what the user meant, look it up again with that title. Otherwise say they do not have it.', 'films': ns.similar[:60]} }}
+            {% else %}{{ {'result': 'They do not have that film, and Radarr is not looking for it.'} }}{% endif %}
+            {% elif about == 'missing' %}
+            {% set missing = films | selectattr('monitored') | rejectattr('has_file') | selectattr('status', 'eq', 'released') | sort(attribute='year', reverse=true) | list %}
+            {% for m in missing[:20] %}{% set ns.items = ns.items + [m.title ~ ' (' ~ m.year ~ ')'] %}{% endfor %}
+            {{ {'total': missing | length, 'newest': ns.items} }}
+            {% elif about == 'coming_soon' %}
+            {# Home Assistant's Radarr calendar puts each film a day early: the end is the real date. It can also hold old or removed films. #}
+            {% set waiting = films | selectattr('monitored') | rejectattr('has_file') | rejectattr('status', 'eq', 'released') | list %}
+            {% set titles = waiting | map(attribute='title') | list %}
+            {% for e in ((events | default({}, true)).get(calendar) or {}).get('events', []) | sort(attribute='end') if e.summary in titles and e.summary not in ns.dated %}
+            {% set d = (e.end | as_datetime).date() %}
+            {% set days = (d - now().date()).days %}
+            {% if 0 <= days <= 30 %}
+            {% set ns.dated = ns.dated + [e.summary] %}
+            {% set ns.items = ns.items + [{'film': e.summary, 'out': {0: 'today', 1: 'tomorrow'}.get(days, d.strftime('%A')) ~ ' ' ~ d.day ~ ' ' ~ d.strftime('%B')}] %}
+            {% endif %}
+            {% endfor %}
+            {{ {'next_30_days': ns.items, 'note': 'Dates may be for cinemas or for home release: it is not known which.',
+            'in_cinemas_now': (waiting | selectattr('status', 'eq', 'inCinemas') | map(attribute='title') | reject('in', ns.dated) | list)[:20],
+            'later_or_no_date': (waiting | rejectattr('status', 'eq', 'inCinemas') | map(attribute='title') | reject('in', ns.dated) | list)[:20], 'total': waiting | length} }}
+            {% else %}
+            {% set have = films | selectattr('has_file') | map(attribute='title') | list %}
+            {{ dict({'films_downloaded': have | length, 'films_tracked': films | length}, **({'titles': have | sort} if have | length <= 300 else {'some_titles': (have | shuffle)[:100]})) }}
+            {% endif %}
+      - stop: Looked up
+        response_variable: answer
