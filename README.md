@@ -3,7 +3,7 @@
 A voice assistant on the Strix Halo box, built on the model servers from
 [`halo-models`](../halo-models). There are two ways in:
 
-- **An Echo Dot**, through Home Assistant: spoken questions, web search and calculations. Setup, timings and tips are in [docs/echo.md](docs/echo.md).
+- **An Echo Dot**, through Home Assistant: spoken questions, web search, calculations and music. Setup, timings and tips are in [docs/echo.md](docs/echo.md).
 - **[Open WebUI](https://openwebui.com)** in the browser: typed chat, voice mode, web search and a sandboxed terminal for throwaway coding. What we learned from trying it is in [docs/trial.md](docs/trial.md).
 
 ## Pieces
@@ -14,6 +14,7 @@ A voice assistant on the Strix Halo box, built on the model servers from
 | `open-terminal` | 8000 (127.0.0.1) | Open Terminal 0.19.4: the sandbox the model runs commands in |
 | `home-assistant` | 8123 (all interfaces) | Home Assistant 2026.12.3, the hub for an Echo Dot 2 running [echo-dot-assist](https://github.com/Gamer92000/echo-dot-assist). It uses Qwen4 through its llama.cpp integration (`http://127.0.0.1:8080/v1`) and speech through the bridge |
 | `speech-bridge` | 10300 (127.0.0.1) | [wyoming_openai](https://github.com/roryeckel/wyoming_openai) 0.11.0: gives Home Assistant the halo-models speech-to-text and Kokoro over the Wyoming protocol. Settings in `config/speech-bridge.env` |
+| `music-assistant` | 8095, 8097, 8927 (all interfaces) | [Music Assistant](https://music-assistant.io) 2.11.3: radio, Spotify and other music, played on the Echo and other speakers |
 | `code-runner` | 8010 (127.0.0.1) | Runs short Python programs for the Echo. No network, no files, 10 seconds, 512 MB, 2 cores |
 
 All are podman quadlets (systemd user services), with images pinned by digest.
@@ -78,6 +79,20 @@ afterwards. When idle it uses about 16 MB.
 
 On 7 harder sums (2026-12-27), Qwen4 was right with and without it, but took 0.9-2.3 s with it and 1.9-8.5 s without.
 
+## Music on the Echo
+
+`config/home-assistant-packages/play_music.yaml` gives Qwen4 two tools that work through Music Assistant:
+
+- **Play music:** radio stations and genres, songs, albums, artists, playlists and liked songs, on the Echo or on another player by name ("on the hi-fi").
+- **Control music:** stop, carry on, skip, volume, "what's playing?" and moving the music to another player.
+
+`music_dip.yaml` turns down music playing elsewhere while the Echo is listening or answering. Setup and
+tips are in [docs/echo.md](docs/echo.md#music).
+
+To save its memory (about 400 MB idle, 630 MB playing), turn Music Assistant off with
+`systemctl --user stop music-assistant`, or `mask --now` instead of `stop` to keep it off after a reboot.
+`install.sh` leaves it off if it's masked. Everything except music still works.
+
 ## Starting at boot
 
 `install.sh` sets the containers and the model servers (`halo up assistant`) to start at boot. User
@@ -97,6 +112,6 @@ If something doesn't come up:
 ## Stopping
 
 ```
-systemctl --user stop open-webui open-terminal home-assistant speech-bridge code-runner.socket code-runner
+systemctl --user stop open-webui open-terminal home-assistant speech-bridge music-assistant code-runner.socket code-runner
 halo down
 ```

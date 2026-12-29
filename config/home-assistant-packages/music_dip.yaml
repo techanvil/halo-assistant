@@ -1,0 +1,74 @@
+# Turns the music down while an Echo is listening or answering, when it's playing somewhere else, such as
+# a hi-fi. (An Echo does this itself for its own music.) control_music in play_music.yaml knows about the
+# dip: a volume asked for meanwhile becomes the level to go back to.
+input_text:
+  music_dip_player:
+    name: Music dip player
+    icon: mdi:volume-low
+input_number:
+  music_dip_level:
+    name: Music dip level to go back to
+    icon: mdi:volume-medium
+    min: 0
+    max: 100
+
+automation:
+  - id: music_dip
+    alias: Music dips while an Echo listens
+    mode: queued
+    triggers:
+      - trigger: template
+        id: dip
+        value_template: "{{ states.assist_satellite | rejectattr('state', 'in', ['idle', 'unavailable', 'unknown']) | list | count > 0 }}"
+      # The second's wait keeps it down between an answer and a follow-up.
+      - trigger: template
+        id: restore
+        value_template: "{{ states.assist_satellite | rejectattr('state', 'in', ['idle', 'unavailable', 'unknown']) | list | count == 0 }}"
+        for: 1
+      # In case Home Assistant restarted during a dip.
+      - trigger: homeassistant
+        id: restore
+        event: start
+    variables:
+      dipped: "{{ states('input_text.music_dip_player') | replace('unknown', '') }}"
+      player: >-
+        {{ expand(integration_entities('music_assistant') | select('match', 'media_player\\.') | reject('search', 'echo') | list)
+        | selectattr('state', 'eq', 'playing') | selectattr('attributes.app_id', 'eq', 'music_assistant')
+        | selectattr('attributes.volume_level', 'defined') | map(attribute='entity_id') | first | default('') }}
+    actions:
+      - choose:
+          - conditions: "{{ trigger.id == 'dip' and player != '' and dipped == '' }}"
+            sequence:
+              - variables:
+                  level: "{{ (state_attr(player, 'volume_level') * 100) | round | int }}"
+              - action: input_number.set_value
+                target:
+                  entity_id: input_number.music_dip_level
+                data:
+                  value: "{{ level }}"
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.music_dip_player
+                data:
+                  value: "{{ player }}"
+              - action: media_player.volume_set
+                target:
+                  entity_id: "{{ player }}"
+                data:
+                  # 20 points is 16 dB on the Yamaha hi-fi this was made for, as on the Echo.
+                  volume_level: "{{ [level - 20, [level, 5] | min] | max / 100 + 0.001 }}"
+          - conditions: "{{ trigger.id == 'restore' and dipped != '' }}"
+            sequence:
+              - wait_template: "{{ states(dipped) not in ['unavailable', 'unknown'] }}"
+                timeout: 120
+              - action: media_player.volume_set
+                target:
+                  entity_id: "{{ dipped }}"
+                data:
+                  volume_level: "{{ [states('input_number.music_dip_level') | float / 100 + 0.001, 1] | min }}"
+                continue_on_error: true
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.music_dip_player
+                data:
+                  value: ""

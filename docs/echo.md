@@ -6,8 +6,10 @@ Assistant as the hub and every model on this machine. Set up 2026-12-27.
 ```
 Echo (wake word, microphones, speaker)
   -> Home Assistant -> speech-bridge -> Qwen3-ASR (NPU)     your words as text
-                    -> Qwen4 (GPU)                          the reply; may call web_search or run_python
+                    -> Qwen4 (GPU)                          the reply; may call web_search, run_python,
+                                                           play_music or control_music
                     -> speech-bridge -> Kokoro (CPU)        spoken a sentence at a time
+                    -> Music Assistant -> Echo, hi-fi...    music
 ```
 
 Open WebUI isn't involved: its models, tools and voice settings don't apply to the Echo.
@@ -21,7 +23,7 @@ Open WebUI isn't involved: its models, tools and voice settings don't apply to t
 3. **Qwen4:** Add integration → llama.cpp, `http://127.0.0.1:8080/v1`, no key. It works with Gufo.
 4. **Speech:** Add integration → Wyoming Protocol, `127.0.0.1`, port `10300`. It appears as `openai` (speech-to-text) and `openai-streaming` (Kokoro). If you rename the entity IDs, do it before creating the assistant.
 5. **Assistant:** Settings → Voice assistants → Add assistant: Qwen4, the two Wyoming entries, voice `bm_daniel`, "Prefer handling commands locally" on. Then **set it as preferred**: the Echo uses whichever is preferred.
-6. **Tools:** Settings → Voice assistants → Expose → add "Web search" and "Run Python". Scripts aren't exposed by default, and Qwen4 can't see them until they are.
+6. **Tools:** Settings → Voice assistants → Expose → add "Web search", "Run Python", "Play music" and "Control music". Scripts aren't exposed by default, and Qwen4 can't see them until they are.
 7. **Wake word:** on the Echo's device page. Only "Alexa" is built in; the others come from the Echo's own settings page (`http://<echo>:28931`, Models → Download from Amazon). Sign it out of Amazon afterwards and save the models to a file.
 
 ### Instructions for Qwen4
@@ -54,6 +56,34 @@ ended that way without it, and one with it. Quoting the phrases to avoid seems t
 - **Exa:** `lite`, `fast`, `instant` and `auto` all took 0.3-0.9 s and returned same-day pages. `lite` and `instant` cost $4 per 1,000 searches, the others $7.
 - **`run_python` is for speed, not accuracy:** Qwen4 got all the test sums right without it, only slower (1.9-8.5 s against 0.9-2.3 s on seven harder ones).
 
+## Music
+
+Music Assistant plays everything; `play_music.yaml` and `music_dip.yaml` in `config/home-assistant-packages/`
+connect it to the voice assistant.
+
+### Setup
+
+1. Open `http://<host>:8095/setup` straight after installing and create the admin account. The page closes after 15 minutes; `systemctl --user restart music-assistant` opens it again.
+2. **Music sources:** add RadioBrowser (`play_music` needs it for radio), then Spotify or others.
+3. **Home Assistant:** add the Music Assistant integration, which it should discover by itself.
+4. **Echo:** it should appear under Players and pair through Home Assistant. If it doesn't, add `<echo>:28928` (with the port) under Player providers → Sendspin → "Manual IP addresses for discovery", and give the Echo a fixed address in the router.
+5. **Yamaha MusicCast amplifiers:** add the MusicCast player provider, or the volume readings are wrong (see below).
+6. Expose "Play music" and "Control music" to Assist, and **hide the media players**.
+
+### How it behaves
+
+- **Where it plays:** the Echo, unless a player is named. Names come from Music Assistant. The Echo is found by "echo" in its entity ID, so keep that if you rename it.
+- **One place at a time:** starting music pauses whatever else Music Assistant is playing, but not other sources, such as a film on a TV box.
+- **Radio:** the main BBC stations are fixed in the script, so "Radio 4" can't become Radio 4 Extra. Others come from the Radio Browser directory, UK and most played first.
+- **Songs, albums, artists, playlists:** the library first, then every music source. That's quicker and avoids Spotify's rate limit.
+- **The dip:** the Echo turns down its own music when it hears its wake word, but can't do so for other speakers. Home Assistant lowers those by 20 points until the reply ends. A volume asked for meanwhile becomes the level to go back to.
+
+### Why it's built this way
+
+- **Scripts, not Home Assistant's own media commands:** with no player named, its volume command changes every matching player in the room. With the players exposed, Qwen4 also tried to "turn on" the Echo's built-in player to play the radio, and could see the dipped volume.
+- **Searching Radio Browser directly:** Music Assistant's radio search isn't sorted by popularity. Genre tags are loose too, so a station with the genre in its name wins.
+- **Volume on an AirPlay amplifier:** Music Assistant doesn't set a starting volume, so the amplifier plays at whatever level it was left at, while the level shown was wrong and on another scale. MusicCast support fixed the readings. There's still no limit on the starting volume.
+
 ## Adding a tool
 
 A tool is a Home Assistant script. Put a file in `config/home-assistant-packages/` (see
@@ -73,6 +103,11 @@ A tool is a Home Assistant script. Put a file in `config/home-assistant-packages
 - **GPU and NPU at boot:** without the `render` group, access depends on being logged in at the desktop. Automatic login covers it here (see the README).
 - **Bluetooth error in Home Assistant:** it finds the host's adapter but has no D-Bus in the container. Disable that entry; the Echo works as a Bluetooth proxy by itself.
 
+- **Template conditions must give true or false:** `{{ a and b }}` gives b's value, and a name doesn't count as true. Compare instead: `b != ''`.
+- **Templates over a whole domain** (`states.assist_satellite`) are checked at most once a second. The first change after a quiet spell is immediate.
+- **`\b` in a template's regex** needs writing as `\\b`.
+
 ## Not tested yet
 
+- Music Assistant starting after a reboot, and a Home Assistant restart in the middle of a dip.
 - Qwen4 with two requests at once. It handles one at a time, so a long job elsewhere (OpenCode, Open WebUI) may delay the Echo.

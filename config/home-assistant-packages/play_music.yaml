@@ -1,0 +1,376 @@
+# Lets the voice assistant play radio, and songs from Music Assistant's library and streaming services
+# such as Spotify (play_music), and control them (control_music). Offered to the language model once the scripts are exposed to Assist. The players
+# themselves needn't be: Home Assistant's own volume command changes every player in the room.
+# Stations come from the Radio Browser directory. This script searches it directly because it can then
+# put UK and popular stations first; Music Assistant (which needs its RadioBrowser provider) plays them.
+rest_command:
+  radio_search:
+    url: >-
+      https://de1.api.radio-browser.info/json/stations/search?{{ by }}={{ query | urlencode }}{{ '&countrycode=GB' if uk else ''
+      }}&hidebroken=true&order=clickcount&reverse=true&limit=50
+    method: get
+    timeout: 6
+    headers:
+      User-Agent: halo-assistant
+
+script:
+  play_music:
+    alias: Play music
+    description: >-
+      Play radio, or music from the user's own library and Spotify, on this speaker unless another place is
+      named. Give exactly one of station, genre, song, album, artist, playlist or liked. Use genre for a
+      kind of music. It starts playing straight away, so reply with only a few words saying what is
+      playing. For stopping, skipping and volume use control_music.
+    icon: mdi:radio
+    mode: queued
+    fields:
+      station:
+        name: Station
+        description: The station's name, for example "BBC Radio 4" or "Classic FM".
+        selector:
+          text:
+      genre:
+        name: Genre
+        description: One kind of music, one or two words, for example "jazz". Plays a radio station.
+        selector:
+          text:
+      song:
+        name: Song
+        description: A song's title. Put who it's by in artist.
+        selector:
+          text:
+      album:
+        name: Album
+        description: An album's title. Put who it's by in artist.
+        selector:
+          text:
+      artist:
+        name: Artist
+        description: A singer or band. Alone it plays a mix of their songs. With song or album it says who it's by.
+        selector:
+          text:
+      playlist:
+        name: Playlist
+        description: The name of one of the user's playlists.
+        selector:
+          text:
+      liked:
+        name: Liked songs
+        description: True to play the user's liked or favourite songs in random order.
+        selector:
+          boolean:
+      where:
+        name: Where
+        description: >-
+          Where to play it, in the user's words, for example "hi-fi" or "TV". Leave it out unless the
+          user named a place or device.
+        selector:
+          text:
+    variables:
+      # Music Assistant's players only. Without "where" it's always the Echo (found by "echo" in its ID).
+      players: &players "{{ integration_entities('music_assistant') | select('match', 'media_player\\.') | list }}"
+      place: &place >-
+        {{ where | default('', true) | lower | replace('television', 'tv') | regex_replace('\\b(the|my|on|in|this|here|speaker)\\b', '')
+        | regex_replace('[^a-z0-9]', '') }}
+      # Best match by name: the same, then the longest name within what was said ("apple tv box"), then a
+      # name containing it ("echo") if there's only one.
+      named: &named >-
+        {% set ns = namespace(same='', within='', size=0, containing=[]) %}
+        {% for p in players %}
+        {% set n = (state_attr(p, 'friendly_name') or '') | lower | regex_replace('[^a-z0-9]', '') %}
+        {% if n and n == place %}{% set ns.same = p %}{% endif %}
+        {% if n and n in place and n | length > ns.size %}{% set ns.within = p %}{% set ns.size = n | length %}{% endif %}
+        {% if place and place in n %}{% set ns.containing = ns.containing + [p] %}{% endif %}
+        {% endfor %}
+        {{ (ns.same or ns.within or (ns.containing[0] if ns.containing | length == 1 else '')) if place else '' }}
+      echo: &echo "{{ players | select('search', 'echo') | first | default('') }}"
+      player: "{{ named if place else echo }}"
+      kind: >-
+        {% if liked | default(false) | bool(false) %}liked{% elif playlist | default('', true) %}playlist{% elif song | default('', true) %}song
+        {% elif album | default('', true) %}album{% elif artist | default('', true) %}artist{% else %}radio{% endif %}
+      wanted: >-
+        {{ {'liked': 'Liked Songs', 'playlist': playlist | default('') | regex_replace('(?i)\\b(my|the|playlist)\\b', ''),
+        'song': song | default(''), 'album': album | default(''), 'artist': artist | default(''),
+        'radio': station | default('', true) or genre | default('', true)}[kind] | string | trim }}
+      by: "{{ 'name' if station | default('', true) else 'tag' }}"
+      # Fixed choices for the main BBC stations, so "Radio 4" can't become Radio 4 Extra.
+      key: >-
+        k{{ wanted | lower | regex_replace('\\b(bbc|radio|the|station)\\b', '') | regex_replace('\\bone', '1') | regex_replace('\\btwo', '2')
+        | regex_replace('\\bthree', '3') | regex_replace('\\bfour', '4') | regex_replace('\\bfive', '5') | regex_replace('\\bsix', '6')
+        | regex_replace('[^a-z0-9]', '') }}
+      bbc:
+        k1: [BBC Radio 1, a740cc4c-9563-4fbe-a13f-e7f9e89b7441]
+        k1xtra: [BBC Radio 1Xtra, d7acc20c-aef9-4132-9c4e-ad2a6e511e11]
+        k1extra: [BBC Radio 1Xtra, d7acc20c-aef9-4132-9c4e-ad2a6e511e11]
+        k2: [BBC Radio 2, a33fbe2d-a308-40a1-a96d-9aaa27557e84]
+        k3: [BBC Radio 3, 9c74458f-ddf9-48bd-bd65-e4ae7689ee35]
+        k4: [BBC Radio 4, 19621204-3051-48ea-ba58-1de4e02d034f]
+        k4extra: [BBC Radio 4 Extra, 2a363fb7-37f5-4b44-b920-55ec0d01b745]
+        k5: [BBC Radio 5 Live, 29b44c6b-e48f-4f41-89f2-7bdaf3b4b107]
+        k5live: [BBC Radio 5 Live, 29b44c6b-e48f-4f41-89f2-7bdaf3b4b107]
+        k6: [BBC Radio 6 Music, 19da0207-9c0a-4697-a0db-4571f8354af8]
+        k6music: [BBC Radio 6 Music, 19da0207-9c0a-4697-a0db-4571f8354af8]
+        kworldservice: [BBC World Service, 0ed17db2-9a46-4769-90ab-66a9764c2348]
+        kasiannetwork: [BBC Asian Network, 5e1a0946-b98f-4620-8feb-83598e219179]
+      pick: "{{ bbc.get(key, []) if kind == 'radio' and by == 'name' else [] }}"
+    sequence:
+      - if: "{{ not wanted }}"
+        then:
+          - variables:
+              answer: {error: Say what to play.}
+          - stop: Nothing asked for
+            response_variable: answer
+      - &unclear
+        if: "{{ place and players and not player }}"
+        then:
+          - variables:
+              answer:
+                error: No single player matches that place. Ask which one the user means.
+                players: "{{ players | map('state_attr', 'friendly_name') | select | list }}"
+          - stop: Unclear where to play
+            response_variable: answer
+      - &unavailable
+        if: "{{ not player or states(player) in ['unavailable', 'unknown'] }}"
+        then:
+          - variables:
+              answer: {error: Music is switched off or that player isn't connected to it. Tell the user you can't do that just now.}
+          - stop: No player
+            response_variable: answer
+      # Search the UK first, then everywhere. An exact name wins, then the most played. For a genre, prefer
+      # stations with it in their name: tags are loose (6 Music is tagged jazz, among much else).
+      - repeat:
+          for_each: [true, false]
+          sequence:
+            - if: "{{ kind == 'radio' and not pick }}"
+              then:
+                - action: rest_command.radio_search
+                  data:
+                    by: "{{ by }}"
+                    query: "{{ wanted | lower }}"
+                    uk: "{{ repeat.item }}"
+                  response_variable: found
+                  continue_on_error: true
+                - variables:
+                    pick: >-
+                      {% set list = found.content if found is defined and found.status == 200 else [] %}
+                      {% set ns = namespace(exact=none, named=none) %}
+                      {% for s in list %}
+                      {% if ns.exact is none and s.name | trim | lower == wanted | lower %}{% set ns.exact = s %}{% endif %}
+                      {% if ns.named is none and by == 'tag' and ' ' ~ wanted | lower ~ ' ' in ' ' ~ s.name | lower | regex_replace('[^a-z0-9]+', ' ') ~ ' ' %}{% set ns.named = s %}{% endif %}
+                      {% endfor %}
+                      {% set s = ns.exact or ns.named or (list | first | default(none) if by == 'name' or not repeat.item else none) %}
+                      {{ [s.name | trim, s.stationuuid] if s else [] }}
+      # Songs and so on: the user's library first (fast), then everywhere. Best is the same name, then one
+      # starting with it ("... - Remastered 2011"), then one containing it, by the right artist if given.
+      - repeat:
+          for_each: [true, false]
+          sequence:
+            - if: "{{ kind != 'radio' and not pick and (repeat.item or kind != 'liked') }}"
+              then:
+                - action: music_assistant.search
+                  data:
+                    config_entry_id: "{{ config_entry_id(player) }}"
+                    name: "{{ (artist ~ ' - ' if kind in ['song', 'album'] and artist | default('', true) and not repeat.item else '') ~ wanted }}"
+                    media_type: ["{{ {'song': 'track', 'liked': 'playlist'}.get(kind, kind) }}"]
+                    limit: 25
+                    library_only: "{{ repeat.item }}"
+                  response_variable: found
+                  continue_on_error: true
+                - variables:
+                    pick: >-
+                      {% macro norm(s) %}{{ s | lower | replace('&', 'and') | regex_replace('[^\\w]|_', '') | regex_replace('^the', '') }}{% endmacro %}
+                      {% set list = (found | default({}, true)).get({'song': 'tracks', 'liked': 'playlists'}.get(kind, kind ~ 's')) or [] %}
+                      {% set want = norm(wanted) %}
+                      {% set by_artist = norm(artist | default('', true)) if kind in ['song', 'album'] else '' %}
+                      {% set ns = namespace(best=none, score=0) %}
+                      {% for i in list %}
+                      {% set n = norm(i.name) %}
+                      {% set a = norm((i.artists or []) | map(attribute='name') | join(' ')) if i.artists is defined else '' %}
+                      {% set score = (4 if n == want else 3 if n.startswith(want) else 2 if want in n else 1) + (10 if by_artist in a else 0) %}
+                      {% if score > ns.score %}{% set ns.best = i %}{% set ns.score = score %}{% endif %}
+                      {% endfor %}
+                      {% set enough = (12 if kind == 'playlist' else 13) if repeat.item else 1 %}
+                      {% if ns.best and ns.score >= enough %}
+                      {% set who = (ns.best.artists | default([], true)) | map(attribute='name') | join(' and ') %}
+                      {{ ['the liked songs' if kind == 'liked' else ns.best.name ~ (' by ' ~ who if who else ''), ns.best.uri] }}
+                      {% else %}{{ [] }}{% endif %}
+      - if: "{{ not pick }}"
+        then:
+          - variables:
+              answer: {error: Nothing matching was found. Tell the user.}
+          - stop: Not found
+            response_variable: answer
+      - action: music_assistant.play_media
+        target:
+          entity_id: "{{ player }}"
+        data:
+          media_id: "{{ 'radiobrowser://radio/' if kind == 'radio' }}{{ pick[1] }}"
+          media_type: "{{ {'song': 'track', 'liked': 'playlist'}.get(kind, kind) }}"
+          enqueue: replace
+          shuffle: "{{ kind in ['liked', 'artist'] }}"
+      # One place at a time. Only what Music Assistant itself plays: a film on the Apple TV isn't ours to stop.
+      - variables:
+          others: >-
+            {{ expand(players) | selectattr('state', 'eq', 'playing') | selectattr('attributes.app_id', 'eq', 'music_assistant')
+            | map(attribute='entity_id') | reject('eq', player) | list }}
+      - if: "{{ others | length > 0 }}"
+        then:
+          - action: media_player.media_pause
+            target:
+              entity_id: "{{ others }}"
+            continue_on_error: true
+      - variables:
+          answer: "{{ dict({'playing': pick[0]}, **({'on': state_attr(player, 'friendly_name')} if place else {})) }}"
+      - stop: Playing
+        response_variable: answer
+
+  control_music:
+    alias: Control music
+    description: >-
+      Control the music or radio, or find out what is playing. Use it for stop, pause, carry on, skip, volume,
+      "what's playing?" and moving the music to another player. It acts on whatever is playing now unless a
+      player is named. It can control the Echo, hi-fi and other players even if they aren't in your list of devices.
+      Afterwards reply with only a word or two, such as "Done", except to say what is playing.
+    icon: mdi:play-pause
+    mode: queued
+    fields:
+      command:
+        name: Command
+        description: >-
+          Use "stop" for pause too. "quieter" and "louder" change the volume by one step. "move" carries on
+          what is playing on the player given in where.
+        required: true
+        selector:
+          select:
+            options: [stop, carry_on, quieter, louder, set_volume, whats_playing, move, next, previous]
+      volume:
+        name: Volume
+        description: The volume from 0 to 100. Only with set_volume.
+        selector:
+          number:
+            min: 0
+            max: 100
+      where:
+        name: Where
+        description: >-
+          The player, in the user's words, for example "Echo", "hi-fi" or "TV". Leave it out unless the user named one.
+        selector:
+          text:
+    variables:
+      players: *players
+      place: *place
+      named: *named
+      echo: *echo
+      # The one named, else the one playing (the Echo first), else for "carry on" the last one that stopped (Music
+      # Assistant calls it paused for 30 seconds, then idle, but keeps the title), else the Echo.
+      playing: "{{ ([echo] + players) | select('is_state', 'playing') | first | default('') }}"
+      stopped: >-
+        {{ expand(players) | selectattr('state', 'in', ['paused', 'idle']) | selectattr('attributes.media_title', 'defined') | sort(attribute='last_changed', reverse=true)
+        | map(attribute='entity_id') | first | default('') }}
+      player: "{{ named if place else (playing or (stopped if command == 'carry_on' else '') or echo) }}"
+      # While it's turned down for listening (music_dip.yaml), work with the level it goes back to.
+      dipped: "{{ is_state('input_text.music_dip_player', player) }}"
+      level: >-
+        {{ (states('input_number.music_dip_level') | float(0) if dipped else (state_attr(player, 'volume_level') or 0) * 100)
+        | round | int }}
+      new_level: >-
+        {{ [0, [100, (volume | int(level)) if command == 'set_volume' and volume is defined
+        else level + (10 if command == 'louder' else -10)] | min] | max }}
+    sequence:
+      - *unclear
+      - *unavailable
+      - choose:
+          - conditions: "{{ command == 'stop' and not is_state(player, 'playing') }}"
+            sequence:
+              - variables:
+                  answer: {result: Nothing was playing.}
+          - conditions: "{{ command == 'stop' }}"
+            sequence:
+              - action: media_player.media_pause
+                target:
+                  entity_id: "{{ player }}"
+              - variables:
+                  answer: {result: Stopped.}
+          - conditions: "{{ command == 'carry_on' }}"
+            sequence:
+              - action: media_player.media_play
+                target:
+                  entity_id: "{{ player }}"
+              - variables:
+                  answer: {result: Playing again.}
+          - conditions: "{{ command == 'move' and not place }}"
+            sequence:
+              - variables:
+                  answer: {error: Ask which player to move it to.}
+          - conditions: "{{ command == 'move' and (not playing or playing == player) }}"
+            sequence:
+              - variables:
+                  answer: {result: "{{ 'It is already playing there.' if playing else 'Nothing is playing.' }}"}
+          - conditions: "{{ command == 'move' }}"
+            sequence:
+              - action: music_assistant.transfer_queue
+                target:
+                  entity_id: "{{ player }}"
+                data:
+                  source_player: "{{ playing }}"
+                  auto_play: true
+              - variables:
+                  answer: {result: Moved.}
+          - conditions: "{{ command in ['next', 'previous'] and not playing }}"
+            sequence:
+              - variables:
+                  answer: {result: Nothing is playing.}
+          - conditions: "{{ command in ['next', 'previous'] }}"
+            sequence:
+              - action: "media_player.media_{{ command }}_track"
+                target:
+                  entity_id: "{{ player }}"
+              - variables:
+                  answer: {result: Skipped.}
+          - conditions: "{{ command == 'set_volume' and volume is not defined }}"
+            sequence:
+              - variables:
+                  answer: {error: "Say what volume, from 0 to 100."}
+          - conditions: "{{ command in ['quieter', 'louder', 'set_volume'] and dipped }}"
+            sequence:
+              - action: input_number.set_value
+                target:
+                  entity_id: input_number.music_dip_level
+                data:
+                  value: "{{ new_level }}"
+              - variables:
+                  answer: "{{ {'volume': new_level} }}"
+          - conditions: "{{ command in ['quieter', 'louder', 'set_volume'] }}"
+            sequence:
+              - action: media_player.volume_set
+                target:
+                  entity_id: "{{ player }}"
+                data:
+                  # Music Assistant rounds down, so 0.29 would become 28.
+                  volume_level: "{{ [new_level / 100 + 0.001, 1] | min if new_level else 0 }}"
+              - variables:
+                  answer: "{{ {'volume': new_level} }}"
+          - conditions: "{{ command == 'whats_playing' and not is_state(player, 'playing') }}"
+            sequence:
+              - variables:
+                  answer: {result: Nothing is playing.}
+        default:
+          - action: music_assistant.get_queue
+            target:
+              entity_id: "{{ player }}"
+            response_variable: queue
+            continue_on_error: true
+          - variables:
+              # Some stations send a placeholder instead of a title (BBC Radio 4: "no desc").
+              answer: >-
+                {% set item = ((queue | default({}, true)).get(player) or {}).get('current_item') or {} %}
+                {% set title = item.get('stream_title') or state_attr(player, 'media_title') or '' %}
+                {% if (item.get('media_item') or {}).get('media_type') == 'track' %}
+                {{ {'song': state_attr(player, 'media_title') or item.get('name'), 'by': state_attr(player, 'media_artist') or 'unknown',
+                'on': state_attr(player, 'friendly_name')} }}
+                {% else %}
+                {{ {'station': item.get('name') or 'unknown', 'now': title if title | lower not in ['', 'no desc', 'unknown'] else 'not given by the station',
+                'on': state_attr(player, 'friendly_name')} }}
+                {% endif %}
+      - stop: Finished
+        response_variable: answer

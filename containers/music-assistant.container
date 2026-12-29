@@ -1,0 +1,23 @@
+# Music Assistant: finds radio stations and streams them to the Echo, which is a Sendspin player.
+[Unit]
+Description=Music Assistant (halo-assistant)
+
+[Container]
+ContainerName=music-assistant
+# 2.11.3, pinned by digest
+Image=ghcr.io/music-assistant/server@sha256:92b2310c52387e75aa95b556ed27f8bfc0bc1d64b1a9e0a65d6b51c44e9ddb6b
+# The host's own network, to find the Echo (mDNS). Its web page is on port 8095 of every interface:
+# create the admin account straight after installing, because whoever opens it first gets to.
+Network=host
+Volume=music-assistant:/data
+Environment=TZ=Europe/London
+DropCapability=all
+NoNewPrivileges=true
+
+[Service]
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target
