@@ -20,8 +20,12 @@ DropCapability=all
 AddCapability=CAP_SETUID CAP_SETGID CAP_KILL
 NoNewPrivileges=true
 PidsLimit=64
+# The server ignores a polite stop, which would take 10 seconds. It keeps nothing, so kill it straight away.
+StopSignal=SIGKILL
 PodmanArgs=--memory=512m --memory-swap=512m --cpus=2
 
 [Service]
+# Killed, as asked above. If it's killed for any other reason, the socket starts it again when it's needed.
+SuccessExitStatus=137
 Restart=on-failure
 RestartSec=2
