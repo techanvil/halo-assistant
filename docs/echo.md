@@ -128,10 +128,12 @@ Then:
    `curl -i http://<host>:8087/api/v1/config` should answer 401. Turn off the AI assistant and MCP server too,
    which are on by default. Then add the Echo, with a name that doesn't contain "echo"
    (the scripts find the voice Echo by that). It appears in Music Assistant as "Name @ host"; rename it there.
-3. **Volume:** the bridge starts a new speaker at 100%. Turn it down before playing anything. The Echo's own
-   volume applies as well.
+3. **Volume:** the bridge starts a new speaker at 100%, and the Echo's own volume applies on top. Before playing
+   anything, turn the Echo down to about 2 with its buttons. Then leave the player near 100% and set the level
+   on the Echo.
 
 - **If the Echo drops the link when idle:** set its idle mode to Keep alive. [Other people's Echos](https://github.com/trudenboy/sendspin-bt-bridge/issues/476) dropped after 2-4 minutes; the one tried here didn't.
+- **Alexa much louder than the music?** The player's volume is too low: it only affects the music, while the Echo's affects both. 30% is about 31 dB below full. Use the Echo's buttons rather than "Alexa, volume 3" if the voice Echo is in earshot and uses the same wake word, as it may change the player's volume instead.
 - **Default sound output:** the bridge makes a silent output this machine's default, so other programs' sound doesn't come out of the Echo.
 - **To turn it off:** `systemctl --user mask --now bluetooth-bridge`.
 
