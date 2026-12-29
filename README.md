@@ -89,7 +89,7 @@ On 7 harder sums (2026-12-27), Qwen4 was right with and without it, but took 0.9
 `music_dip.yaml` turns down music playing elsewhere while the Echo is listening or answering. Setup and
 tips are in [docs/echo.md](docs/echo.md#music).
 
-To save its memory (about 400 MB idle, 630 MB playing), turn Music Assistant off with
+To save its memory (about 400 MB idle, up to 1 GB playing), turn Music Assistant off with
 `systemctl --user stop music-assistant`, or `mask --now` instead of `stop` to keep it off after a reboot.
 `install.sh` leaves it off if it's masked. Everything except music still works.
 

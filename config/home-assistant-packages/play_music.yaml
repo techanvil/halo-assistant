@@ -19,7 +19,8 @@ script:
     description: >-
       Play radio, or music from the user's own library and Spotify, on this speaker unless another place is
       named. Give exactly one of station, genre, song, album, artist, playlist or liked. Use genre for a
-      kind of music. It starts playing straight away, so reply with only a few words saying what is
+      kind of music. This always starts something new: to put what is already playing on another player ("play it on
+      the hi-fi"), use control_music with move instead. It starts playing straight away, so reply with only a few words saying what is
       playing. For stopping, skipping and volume use control_music.
     icon: mdi:radio
     mode: queued
@@ -200,15 +201,8 @@ script:
               answer: {error: Nothing matching was found. Tell the user.}
           - stop: Not found
             response_variable: answer
-      - action: music_assistant.play_media
-        target:
-          entity_id: "{{ player }}"
-        data:
-          media_id: "{{ 'radiobrowser://radio/' if kind == 'radio' }}{{ pick[1] }}"
-          media_type: "{{ {'song': 'track', 'liked': 'playlist'}.get(kind, kind) }}"
-          enqueue: replace
-          shuffle: "{{ kind in ['liked', 'artist'] }}"
-      # One place at a time. Only what Music Assistant itself plays: a film on the Apple TV isn't ours to stop.
+      # One place at a time. Stop the others first, because Spotify refuses to play in two places. Only what
+      # Music Assistant itself plays: a film on the Apple TV isn't ours to stop.
       - variables:
           others: >-
             {{ expand(players) | selectattr('state', 'eq', 'playing') | selectattr('attributes.app_id', 'eq', 'music_assistant')
@@ -219,6 +213,14 @@ script:
             target:
               entity_id: "{{ others }}"
             continue_on_error: true
+      - action: music_assistant.play_media
+        target:
+          entity_id: "{{ player }}"
+        data:
+          media_id: "{{ 'radiobrowser://radio/' if kind == 'radio' }}{{ pick[1] }}"
+          media_type: "{{ {'song': 'track', 'liked': 'playlist'}.get(kind, kind) }}"
+          enqueue: replace
+          shuffle: "{{ kind in ['liked', 'artist'] }}"
       - variables:
           answer: "{{ dict({'playing': pick[0]}, **({'on': state_attr(player, 'friendly_name')} if place else {})) }}"
       - stop: Playing
@@ -238,7 +240,7 @@ script:
         name: Command
         description: >-
           Use "stop" for pause too. "quieter" and "louder" change the volume by one step. "move" carries on
-          what is playing on the player given in where.
+          the same song or station on the player given in where: use it for "play it on the hi-fi" or "put this on the TV".
         required: true
         selector:
           select:

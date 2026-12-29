@@ -67,13 +67,13 @@ connect it to the voice assistant.
 2. **Music sources:** add RadioBrowser (`play_music` needs it for radio), then Spotify or others.
 3. **Home Assistant:** add the Music Assistant integration, which it should discover by itself.
 4. **Echo:** it should appear under Players and pair through Home Assistant. If it doesn't, add `<echo>:28928` (with the port) under Player providers → Sendspin → "Manual IP addresses for discovery", and give the Echo a fixed address in the router.
-5. **Yamaha MusicCast amplifiers:** add the MusicCast player provider, or the volume readings are wrong (see below).
+5. **Yamaha MusicCast amplifiers:** add the MusicCast player provider, or the volume readings are wrong (see below). Then, in the player's Output protocols, set MusicCast's Playback method to **Continuous stream** and save: song by song, the amplifier lost the next song and stopped.
 6. Expose "Play music" and "Control music" to Assist, and **hide the media players**.
 
 ### How it behaves
 
 - **Where it plays:** the Echo, unless a player is named. Names come from Music Assistant. The Echo is found by "echo" in its entity ID, so keep that if you rename it.
-- **One place at a time:** starting music pauses whatever else Music Assistant is playing, but not other sources, such as a film on a TV box.
+- **One place at a time:** starting music first pauses whatever else Music Assistant is playing, but not other sources, such as a film on a TV box. The order matters: Spotify refuses to play in two places.
 - **Radio:** the main BBC stations are fixed in the script, so "Radio 4" can't become Radio 4 Extra. Others come from the Radio Browser directory, UK and most played first.
 - **Songs, albums, artists, playlists:** the library first, then every music source. That's quicker and avoids Spotify's rate limit.
 - **The dip:** the Echo turns down its own music when it hears its wake word, but can't do so for other speakers. Home Assistant lowers those by 20 points until the reply ends. A volume asked for meanwhile becomes the level to go back to.
@@ -83,6 +83,7 @@ connect it to the voice assistant.
 - **Scripts, not Home Assistant's own media commands:** with no player named, its volume command changes every matching player in the room. With the players exposed, Qwen4 also tried to "turn on" the Echo's built-in player to play the radio, and could see the dipped volume.
 - **Searching Radio Browser directly:** Music Assistant's radio search isn't sorted by popularity. Genre tags are loose too, so a station with the genre in its name wins.
 - **Volume on an AirPlay amplifier:** Music Assistant doesn't set a starting volume, so the amplifier plays at whatever level it was left at, while the level shown was wrong and on another scale. MusicCast support fixed the readings. There's still no limit on the starting volume.
+- **Load:** Spotify to the amplifier as a continuous stream takes about 10% of one CPU core and 1 GB of memory.
 
 ## Adding a tool
 
