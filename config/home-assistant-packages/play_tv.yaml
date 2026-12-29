@@ -1,0 +1,404 @@
+# Lets the voice assistant play films and TV shows from Plex on an Apple TV (play_tv), and pause it or turn it off
+# (control_tv). Both are offered to the language model once exposed to Assist; start_on_apple_tv is only for play_tv.
+# It needs Home Assistant's Apple TV integration, and PLEX_URL and PLEX_TOKEN in .env (install.sh passes them on).
+#
+# Plex for Apple TV no longer accepts remote control, so Home Assistant's Plex integration can't start anything on it.
+# Instead a link opens the film or episode in the Plex app, then a press of "select" on the remote starts it.
+rest_command:
+  plex_get:
+    # install.sh ends the address with a template for the path.
+    url: !env_var PLEX_API http://127.0.0.1:9/
+    method: get
+    timeout: 8
+    headers:
+      Accept: application/json
+      X-Plex-Token: !env_var PLEX_TOKEN none
+
+script:
+  play_tv:
+    alias: Play TV
+    description: >-
+      Play a film or TV show from the user's Plex library on the television (an Apple TV). Use it when the user asks to
+      play, watch, put on or carry on with a film, show or episode. For a show it carries on where they left off, or
+      plays their next unwatched episode, unless a season and episode or the latest one is asked for. It turns the TV
+      on if needed. It takes a few seconds to start, so reply with only a few words saying what is starting. For music
+      and radio use Play music. To pause the TV use Control TV.
+    icon: mdi:plex
+    mode: queued
+    fields:
+      title:
+        name: Title
+        description: The film's or show's title only, for example "Slow Horses".
+        required: true
+        selector:
+          text:
+      kind:
+        name: Kind
+        description: Whether it's a film or a show. Leave it out unless the user said, or was asked which they meant.
+        selector:
+          select:
+            options: [film, show]
+      season:
+        name: Season
+        description: The season or series number. Only if the user gave one.
+        selector:
+          number:
+            min: 0
+            max: 200
+      episode:
+        name: Episode
+        description: The episode number. Only if the user gave one.
+        selector:
+          number:
+            min: 1
+            max: 2000
+      latest:
+        name: Latest
+        description: True only if the user asked for the latest, newest or most recent episode.
+        selector:
+          boolean:
+    variables:
+      apple_tv: &apple_tv "{{ integration_entities('apple_tv') | select('match', 'media_player\\.') | first | default('') }}"
+      wanted: >-
+        {{ title | default('', true) | lower | replace('&', 'and') | regex_replace('^the\\s+', '') | regex_replace('[^\\w]|_', '') }}
+      want_season: "{{ season | default(-1, true) | int(-1) if season is defined and season is not none else -1 }}"
+      want_episode: "{{ episode | default(-1, true) | int(-1) }}"
+      want_latest: "{{ latest | default(false, true) | bool(false) }}"
+      show_only: "{{ kind | default('', true) == 'show' or want_season >= 0 or want_episode > 0 or want_latest }}"
+      failed: {error: "Plex isn't answering. Tell the user you couldn't play that just now."}
+    sequence:
+      - if: "{{ wanted == '' }}"
+        then:
+          - variables:
+              answer: {error: Say what to play.}
+          - stop: Nothing asked for
+            response_variable: answer
+      - if: "{{ apple_tv == '' or is_state(apple_tv, 'unavailable') }}"
+        then:
+          - variables:
+              answer: {error: "The Apple TV isn't connected. Tell the user you couldn't play that just now."}
+          - stop: No Apple TV
+            response_variable: answer
+      # The whole list of titles, because Plex's own search misses badly ("alien" finds Alone). 1 is films, 2 is shows.
+      - action: rest_command.plex_get
+        data:
+          path: /library/all?type=2&excludeFields=summary,tagline
+        response_variable: shows
+        continue_on_error: true
+      - action: rest_command.plex_get
+        data:
+          path: /library/all?type=1&excludeFields=summary,tagline
+        response_variable: films
+        continue_on_error: true
+      - action: rest_command.plex_get
+        data:
+          path: /identity
+        response_variable: server
+        continue_on_error: true
+      - if: "{{ shows is not defined or films is not defined or server is not defined or shows.status != 200 or films.status != 200 or server.status != 200 }}"
+        then:
+          - stop: Plex didn't answer
+            response_variable: failed
+      # The same title, else titles containing it, else ones with a word starting the same way, as speech
+      # recognition garbles titles.
+      - variables:
+          found: >-
+            {% macro norm(s) %}{{ s | lower | replace('&', 'and') | regex_replace('^the\\s+', '') | regex_replace('[^\\w]|_', '') }}{% endmacro %}
+            {% set starts = title | string | lower | regex_findall('\\w{4,}') | reject('in', ['with', 'from', 'that', 'this', 'film', 'movie', 'show']) | map('truncate', 4, true, '', 0) | list %}
+            {% set ns = namespace(same=[], containing=[], similar=[]) %}
+            {% for m in (shows.content.MediaContainer.get('Metadata', []) if kind | default('', true) != 'film' else [])
+            + (films.content.MediaContainer.get('Metadata', []) if not show_only else []) %}
+            {% set n = norm(m.title) %}
+            {% set item = {'key': m.ratingKey | string, 'type': 'show' if m.type == 'show' else 'film', 'title': m.title, 'year': m.get('year'), 'offset': m.get('viewOffset', 0)} %}
+            {% if n == wanted %}{% set ns.same = ns.same + [item] %}
+            {% elif wanted in n %}{% set ns.containing = ns.containing + [item] %}
+            {% elif m.title | lower | regex_findall('\\w{4,}') | map('truncate', 4, true, '', 0) | select('in', starts) | list %}{% set ns.similar = ns.similar + [m.title] %}{% endif %}
+            {% endfor %}
+            {{ {'matches': ns.same or ns.containing, 'similar': ns.similar[:40]} }}
+      - if: "{{ found.matches | length != 1 }}"
+        then:
+          - variables:
+              answer: >-
+                {% if found.matches %}
+                {% set ns = namespace(items=[]) %}
+                {% for m in found.matches[:10] %}{% set ns.items = ns.items + [m.title ~ ' (' ~ m.type ~ ', ' ~ m.year ~ ')'] %}{% endfor %}
+                {{ {'error': 'Several match. Ask which one the user means.', 'matches': ns.items} }}
+                {% elif found.similar %}
+                {{ {'error': 'Nothing in Plex has that title. If one of these is clearly what the user meant, play it by that title. Otherwise say it is not in Plex.', 'titles': found.similar} }}
+                {% else %}{{ {'error': 'That is not in Plex. Tell the user.'} }}{% endif %}
+          - stop: No single match
+            response_variable: answer
+      - variables:
+          item: "{{ found.matches[0] }}"
+          pick: "{{ {'key': item.key, 'name': item.title, 'offset': item.offset} }}"
+      - if: "{{ item.type == 'show' }}"
+        then:
+          - action: rest_command.plex_get
+            data:
+              path: "/library/metadata/{{ item.key }}/allLeaves?excludeFields=summary"
+            response_variable: leaves
+            continue_on_error: true
+          - action: rest_command.plex_get
+            data:
+              path: "/library/metadata/{{ item.key }}?includeOnDeck=1"
+            response_variable: details
+            continue_on_error: true
+          - if: "{{ leaves is not defined or details is not defined or leaves.status != 200 or details.status != 200 }}"
+            then:
+              - stop: Plex didn't answer
+                response_variable: failed
+          - variables:
+              pick: >-
+                {% set all = leaves.content.MediaContainer.get('Metadata', []) | selectattr('index', 'defined') | selectattr('parentIndex', 'defined') | sort(attribute='parentIndex,index') | list %}
+                {% set main = all | rejectattr('parentIndex', 'eq', 0) | list or all %}
+                {% set seasons = main | map(attribute='parentIndex') | unique | list %}
+                {% set in_season = all | selectattr('parentIndex', 'eq', want_season if want_season >= 0 else (seasons | first if seasons | length == 1 else -1)) | list %}
+                {% set deck = details.content.MediaContainer.Metadata[0].get('OnDeck', {}).get('Metadata', []) %}
+                {% set deck = [deck] if deck is mapping else deck %}
+                {% if want_episode > 0 and want_season < 0 and seasons | length > 1 %}{% set e = 'season' %}
+                {% elif want_episode > 0 %}{% set e = in_season | selectattr('index', 'eq', want_episode) | first | default('missing') %}
+                {% elif want_latest %}{% set e = (in_season if want_season >= 0 else main) | last | default('missing') %}
+                {% elif want_season >= 0 %}{% set e = in_season | selectattr('viewCount', 'undefined') | first | default(in_season | first | default('missing')) %}
+                {% elif deck %}{% set e = deck[0] %}
+                {% else %}{% set e = main | selectattr('viewCount', 'undefined') | first | default('seen') %}{% endif %}
+                {% if e is mapping %}
+                {{ {'key': e.ratingKey | string, 'name': item.title ~ ', season ' ~ e.parentIndex ~ ' episode ' ~ e.index, 'offset': e.get('viewOffset', 0)} }}
+                {% elif e == 'season' %}{{ {'key': '', 'error': 'Ask which season the user means.', 'seasons': seasons} }}
+                {% elif e == 'seen' %}{{ {'key': '', 'error': 'They have seen every episode in Plex. Ask whether to play the latest one or a particular one.'} }}
+                {% else %}{{ {'key': '', 'error': 'That episode is not in Plex. Tell the user.', 'newest_in_plex': 'season ' ~ main[-1].parentIndex ~ ' episode ' ~ main[-1].index if main else 'none'} }}{% endif %}
+          - if: "{{ pick.key == '' }}"
+            then:
+              - variables:
+                  answer: "{{ dict(pick.items() | rejectattr(0, 'eq', 'key')) }}"
+              - stop: No single episode
+                response_variable: answer
+      # Waking the TV and starting takes up to half a minute, so reply first.
+      - action: script.turn_on
+        target:
+          entity_id: script.start_on_apple_tv
+        data:
+          variables:
+            key: "{{ pick.key }}"
+            link: "plex://libraries/{{ server.content.MediaContainer.machineIdentifier }}/unmatched/%2Flibrary%2Fmetadata%2F{{ pick.key }}"
+      - variables:
+          answer: >-
+            {{ dict({'starting': pick.name}, **({'carrying_on_from': (pick.offset / 60000) | int ~ ' minutes in'} if pick.offset > 60000 else {})) }}
+      - stop: Starting
+        response_variable: answer
+
+  start_on_apple_tv:
+    alias: Start on Apple TV
+    description: Used by Play TV. Opens one Plex film or episode on the Apple TV and starts it. Don't expose it to Assist.
+    icon: mdi:apple
+    mode: restart
+    fields:
+      key:
+        description: The film's or episode's number in Plex.
+        selector:
+          text:
+      link:
+        description: The link that opens it in the Plex app.
+        selector:
+          text:
+    variables:
+      apple_tv: *apple_tv
+      remote: "{{ integration_entities('apple_tv') | select('match', 'remote\\.') | first | default('') }}"
+      asleep: "{{ is_state(apple_tv, 'off') }}"
+    sequence:
+      - if: "{{ asleep }}"
+        then:
+          - action: media_player.turn_on
+            target:
+              entity_id: "{{ apple_tv }}"
+          - wait_template: "{{ not is_state(apple_tv, 'off') }}"
+            timeout: 15
+          - delay: 2
+      - &ask_plex
+        action: rest_command.plex_get
+        data:
+          path: /status/sessions
+        response_variable: sessions
+        continue_on_error: true
+      # What Plex says the Apple TV is showing: its number, "" for nothing, or "unknown". While anything is on, "select"
+      # would pause it, so it's only pressed when there's nothing.
+      - &read_plex
+        variables:
+          showing: >-
+            {% if sessions is not defined or sessions.status != 200 %}unknown{% else %}
+            {% set ns = namespace(key='') %}
+            {% for s in sessions.content.MediaContainer.get('Metadata', []) if 'Apple TV' in s.get('Player', {}).get('product', '') %}{% set ns.key = 'k' ~ s.ratingKey %}{% endfor %}
+            {{ ns.key }}{% endif %}
+      - if: "{{ showing == 'k' ~ key }}"
+        then:
+          - action: media_player.media_play
+            target:
+              entity_id: "{{ apple_tv }}"
+          - stop: Already on
+      # Leave whatever else Plex is playing: opening a link over it leaves a black box on the screen.
+      - if: "{{ showing not in ['', 'unknown'] }}"
+        then:
+          - repeat:
+              sequence:
+                - action: remote.send_command
+                  target:
+                    entity_id: "{{ remote }}"
+                  data:
+                    command: menu
+                - delay: 2
+                - *ask_plex
+                - *read_plex
+              until: "{{ showing == '' or repeat.index >= 3 }}"
+      # Twice at most: a press that comes while Plex is still opening does nothing, and the first link ever sent
+      # brings up "Open in Plex?", which the first press answers.
+      - repeat:
+          sequence:
+            - action: media_player.play_media
+              target:
+                entity_id: "{{ apple_tv }}"
+              data:
+                media_content_type: url
+                media_content_id: "{{ link }}"
+            - delay: "{{ 5 if asleep and repeat.index == 1 else 2.5 if repeat.index == 1 else 4 }}"
+            - *ask_plex
+            - *read_plex
+            - if: "{{ showing == '' }}"
+              then:
+                - action: remote.send_command
+                  target:
+                    entity_id: "{{ remote }}"
+                  data:
+                    command: select
+                - repeat:
+                    sequence:
+                      - delay: 1
+                      - *ask_plex
+                      - *read_plex
+                    until: "{{ showing != '' or repeat.index >= 10 }}"
+          until: "{{ showing != '' or repeat.index >= 2 }}"
+
+  control_tv:
+    alias: Control TV
+    description: >-
+      Pause the television (an Apple TV), carry on, open an app, close any app, go to the home screen, turn it off, or
+      find out what is on it. Use it when the user mentions the TV, an app on it such as Netflix, YouTube or Plex, or a
+      film or show that is on it. To play a particular film or show use Play TV. For music and radio use Control music
+      or Play music. Afterwards reply with only a word or two, such as "Done", except to say what is on.
+    icon: mdi:television-play
+    mode: queued
+    fields:
+      command:
+        name: Command
+        description: >-
+          Use "pause" for stop too. "open" opens the app named in app, turning the TV on if needed. "close" leaves whatever app is open, and goes to the home screen. "off" turns
+          the TV off.
+        required: true
+        selector:
+          select:
+            options: [pause, carry_on, open, close, "off", whats_on]
+      app:
+        name: App
+        description: The app's name, for example "Netflix". Only with "open".
+        selector:
+          text:
+    variables:
+      apple_tv: *apple_tv
+    sequence:
+      - if: "{{ apple_tv == '' or is_state(apple_tv, 'unavailable') or (is_state(apple_tv, 'off') and command != 'open') }}"
+        then:
+          - variables:
+              answer: "{{ {'result': 'The TV is off.'} if apple_tv != '' and is_state(apple_tv, 'off') else {'error': 'The Apple TV is not connected. Tell the user.'} }}"
+          - stop: TV off
+            response_variable: answer
+      - choose:
+          - conditions: "{{ command == 'pause' }}"
+            sequence:
+              - action: media_player.media_pause
+                target:
+                  entity_id: "{{ apple_tv }}"
+              - variables:
+                  answer: {result: Paused.}
+          - conditions: "{{ command == 'carry_on' }}"
+            sequence:
+              - action: media_player.media_play
+                target:
+                  entity_id: "{{ apple_tv }}"
+              - variables:
+                  answer: {result: Playing again.}
+          - conditions: "{{ command == 'open' }}"
+            sequence:
+              # The same name, else the only one containing what was said or contained in it.
+              - variables:
+                  apps: "{{ state_attr(apple_tv, 'source_list') or [] }}"
+                  matches: >-
+                    {% macro norm(s) %}{{ s | lower | replace('+', 'plus') | regex_replace('\\b(the|app)\\b', '') | regex_replace('[^\\w]|_', '') }}{% endmacro %}
+                    {% set want = norm(app | default('', true) | string) %}
+                    {% set ns = namespace(same=[], near=[]) %}
+                    {% for a in apps if want != '' %}
+                    {% set n = norm(a) %}
+                    {% if n == want %}{% set ns.same = ns.same + [a] %}
+                    {% elif want in n or (n | length > 4 and n in want) %}{% set ns.near = ns.near + [a] %}{% endif %}
+                    {% endfor %}
+                    {{ ns.same or ns.near }}
+              - if: "{{ matches | length != 1 }}"
+                then:
+                  - variables:
+                      answer:
+                        error: No single app has that name. If one of these is clearly what the user meant, open it by that name. Otherwise say it is not on the Apple TV.
+                        apps: "{{ matches or apps }}"
+                  - stop: No single app
+                    response_variable: answer
+              - action: script.turn_off
+                target:
+                  entity_id: script.start_on_apple_tv
+              - if: "{{ is_state(apple_tv, 'off') }}"
+                then:
+                  - action: media_player.turn_on
+                    target:
+                      entity_id: "{{ apple_tv }}"
+                  - wait_template: "{{ not is_state(apple_tv, 'off') }}"
+                    timeout: 15
+                  - delay: 2
+              - action: media_player.select_source
+                target:
+                  entity_id: "{{ apple_tv }}"
+                data:
+                  source: "{{ matches[0] }}"
+              - variables:
+                  answer: "{{ {'opened': matches[0]} }}"
+          # Apps can't be quit remotely. Pausing first keeps the place, and the home button leaves the app.
+          - conditions: "{{ command == 'close' }}"
+            sequence:
+              - action: script.turn_off
+                target:
+                  entity_id: script.start_on_apple_tv
+              - if: "{{ is_state(apple_tv, 'playing') }}"
+                then:
+                  - action: media_player.media_pause
+                    target:
+                      entity_id: "{{ apple_tv }}"
+                  - delay: 1
+              - action: remote.send_command
+                target:
+                  entity_id: "{{ integration_entities('apple_tv') | select('match', 'remote\\.') | first }}"
+                data:
+                  command: home
+              - variables:
+                  answer: {result: Closed.}
+          - conditions: "{{ command in ['off', false] }}"
+            sequence:
+              - action: script.turn_off
+                target:
+                  entity_id: script.start_on_apple_tv
+              - action: media_player.turn_off
+                target:
+                  entity_id: "{{ apple_tv }}"
+              - variables:
+                  answer: {result: Turned off.}
+        default:
+          - variables:
+              answer: >-
+                {% if states(apple_tv) in ['playing', 'paused'] %}
+                {{ {'on': state_attr(apple_tv, 'media_title') or 'not known', 'show': state_attr(apple_tv, 'media_series_title') or 'not given', 'app': state_attr(apple_tv, 'app_name') or 'unknown', 'state': states(apple_tv)} }}
+                {% else %}{{ {'result': 'Nothing is playing on the TV.'} }}{% endif %}
+      - stop: Finished
+        response_variable: answer

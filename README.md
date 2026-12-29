@@ -110,6 +110,17 @@ integration, then expose "Films" to Assist.
 For "what has downloaded recently?", both tools need the address and API key of Sonarr or Radarr in `.env` (see
 `.env.example`): Home Assistant's integrations have no download history. Run `./install.sh` after adding them.
 
+## Plex on the TV from the Echo
+
+`config/home-assistant-packages/play_tv.yaml` lets Qwen4 play films and shows from Plex on an Apple TV ("play Slow
+Horses", "the latest...", "season two episode three of..."), and pause it, carry on, open an app, close whatever app is open or turn it off.
+
+1. Add Home Assistant's Apple TV integration.
+2. Put `PLEX_URL` and `PLEX_TOKEN` in `.env` (see `.env.example`) and run `./install.sh`.
+3. Expose "Play TV" and "Control TV" to Assist, but not "Start on Apple TV", which they use.
+
+The first time, the Apple TV asks "Open in Plex?".
+
 ## Starting at boot
 
 `install.sh` sets the containers and the model servers (`halo up assistant`) to start at boot. User

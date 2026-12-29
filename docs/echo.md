@@ -23,7 +23,7 @@ Open WebUI isn't involved: its models, tools and voice settings don't apply to t
 3. **Qwen4:** Add integration → llama.cpp, `http://127.0.0.1:8080/v1`, no key. It works with Gufo.
 4. **Speech:** Add integration → Wyoming Protocol, `127.0.0.1`, port `10300`. It appears as `openai` (speech-to-text) and `openai-streaming` (Kokoro). If you rename the entity IDs, do it before creating the assistant.
 5. **Assistant:** Settings → Voice assistants → Add assistant: Qwen4, the two Wyoming entries, voice `bm_daniel`, "Prefer handling commands locally" on. Then **set it as preferred**: the Echo uses whichever is preferred.
-6. **Tools:** Settings → Voice assistants → Expose → add "Web search", "Run Python", "Play music", "Control music" and, if you use Sonarr and Radarr, "TV shows" and "Films". Scripts aren't exposed by default, and Qwen4 can't see them until they are.
+6. **Tools:** Settings → Voice assistants → Expose → add "Web search", "Run Python", "Play music", "Control music" and, if you use Sonarr and Radarr, "TV shows" and "Films", and for Plex on an Apple TV, "Play TV" and "Control TV". Scripts aren't exposed by default, and Qwen4 can't see them until they are.
 7. **Wake word:** on the Echo's device page. Only "Alexa" is built in; the others come from the Echo's own settings page (`http://<echo>:28931`, Models → Download from Amazon). Sign it out of Amazon afterwards and save the models to a file.
 
 ### Instructions for Qwen4
@@ -159,6 +159,8 @@ A tool is a Home Assistant script. Put a file in `config/home-assistant-packages
 - **Template conditions must give true or false:** `{{ a and b }}` gives b's value, and a name doesn't count as true. Compare instead: `b != ''`.
 - **Templates over a whole domain** (`states.assist_satellite`) are checked at most once a second. The first change after a quiet spell is immediate.
 - **Home Assistant's Radarr calendar is a day early:** each film starts the day before its release, and its end is the real date. It doesn't say whether that's for cinemas or home, and can miss a film's second date. `films.yaml` allows for the first.
+- **Plex for Apple TV can't be remote-controlled:** the 2026 app doesn't offer "Advertise as player", so Home Assistant's Plex player can't start anything on it. A link opens the page (`plex://libraries/<server ID>/unmatched/%2Flibrary%2Fmetadata%2F<number>`; the `plex://play` kind doesn't work properly), then `select` on the remote starts it. Opening a link while Plex is playing can leave a black box over the picture, so `play_tv.yaml` leaves the player first.
+- **Plex's search misses badly** ("alien" finds *Alone*), so the script fetches all the titles and matches them itself.
 - **Two films with the same title** (a remake) come back from Home Assistant's Radarr action as one, so the assistant only sees one of them.
 - **`\b` in a template's regex** needs writing as `\\b`.
 

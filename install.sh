@@ -19,7 +19,7 @@ fi
 chmod 600 "$REPO/.env"
 # The sandbox only gets its own key.
 ( umask 077; grep '^OPEN_TERMINAL_API_KEY=' "$REPO/.env" > "$PRIVATE/open-terminal.env" )
-# Home Assistant only gets the Exa key, for web search, and Sonarr's and Radarr's, for recent downloads.
+# Home Assistant only gets the Exa key, for web search, Sonarr's and Radarr's, for recent downloads, and Plex's.
 setting() { sed -n "s/^$1=//p" "$REPO/.env" | tail -n 1 | tr -d "\"'\r"; }
 ( umask 077
   {
@@ -32,6 +32,12 @@ setting() { sed -n "s/^$1=//p" "$REPO/.env" | tail -n 1 | tr -d "\"'\r"; }
         echo "${app%%:*}_API_KEY=$key"
       fi
     done
+    url="$(setting PLEX_URL)"; key="$(setting PLEX_TOKEN)"
+    if [ -n "$url" ] && [ -n "$key" ]; then
+      # Home Assistant fills in the path.
+      echo "PLEX_API=${url%/}{{path}}"
+      echo "PLEX_TOKEN=$key"
+    fi
   } > "$PRIVATE/home-assistant.env" )
 
 for f in "$REPO"/containers/*.container; do
