@@ -43,6 +43,10 @@ setting() { sed -n "s/^$1=//p" "$REPO/.env" | tail -n 1 | tr -d "\"'\r"; }
 for f in "$REPO"/containers/*.container; do
   sed "s|@REPO@|$REPO|g" "$f" > "$QUADLETS/$(basename "$f")"
 done
+# Notes for the end, only when this run creates them.
+HA_NOTE=""; MA_NOTE=""
+podman volume exists home-assistant || HA_NOTE=" (new: create the owner account now, the first visitor gets it)"
+podman volume exists music-assistant || MA_NOTE=" (new: create the admin account now, within 15 minutes)"
 # Home Assistant: give its volume a first configuration, once.
 HA_IMAGE="$(sed -n 's/^Image=//p' "$REPO/containers/home-assistant.container")"
 podman run --rm -i --network none -v home-assistant:/config --entrypoint sh "$HA_IMAGE" -c '
@@ -73,6 +77,6 @@ if [ "$(systemctl --user is-enabled bluetooth-bridge.service 2>/dev/null)" != ma
   systemctl --user restart bluetooth-bridge.service
 fi
 echo "Started. Open WebUI: http://localhost:3000 (from a laptop: ssh -L 3000:127.0.0.1:3000 <host>)"
-echo "Home Assistant: http://<host>:8123 (new install: create the owner account now, the first visitor gets it)"
-echo "Music Assistant: http://<host>:8095 (new install: create the admin account now, within 15 minutes)"
+echo "Home Assistant: http://<host>:8123$HA_NOTE"
+echo "Music Assistant: http://<host>:8095$MA_NOTE"
 echo "Status: systemctl --user status open-webui open-terminal home-assistant speech-bridge music-assistant bluetooth-bridge"
