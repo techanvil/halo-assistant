@@ -85,6 +85,56 @@ connect it to the voice assistant.
 - **Volume on an AirPlay amplifier:** Music Assistant doesn't set a starting volume, so the amplifier plays at whatever level it was left at, while the level shown was wrong and on another scale. MusicCast support fixed the readings. There's still no limit on the starting volume.
 - **Load:** Spotify to the amplifier as a continuous stream takes about 10% of one CPU core and 1 GB of memory.
 
+## Bluetooth to a stock Echo (being tried)
+
+An Echo still running Amazon's software can play Music Assistant's audio as a Bluetooth speaker of this
+machine, with no Alexa skill open to the internet. The `bluetooth-bridge` container
+([Sendspin Bluetooth Bridge](https://github.com/trudenboy/sendspin-bt-bridge)) makes it a Music Assistant
+player. The Bluetooth link played three minutes of radio cleanly through two closed doors, and stayed up for
+an hour with nothing playing.
+
+If the Echo says it's connected but `wpctl status` lists no output for it, another WirePlumber has claimed
+Bluetooth audio. The login screen runs its own, and by default only the session showing on the monitor
+gets Bluetooth. Two settings fix that, both outside this repo, so a new install needs them again:
+
+1. Stop the login screen starting WirePlumber (it loses its sound; yours isn't affected):
+
+   ```sh
+   sudo mkdir -p /etc/systemd/user/wireplumber.service.d
+   printf '[Unit]\nConditionUser=!gdm-greeter\n' | sudo tee /etc/systemd/user/wireplumber.service.d/no-login-screen.conf
+   ```
+
+   It applies the next time the login screen starts. Until then, stop the copy that's running:
+   `sudo pkill -u gdm-greeter wireplumber`.
+2. Let your own WirePlumber use Bluetooth when you aren't at the monitor. Put this in
+   `~/.config/wireplumber/wireplumber.conf.d/50-bluetooth-any-seat.conf`, then
+   `systemctl --user restart wireplumber`:
+
+   ```
+   wireplumber.profiles = {
+     main = {
+       monitor.bluez.seat-monitoring = disabled
+     }
+   }
+   ```
+
+Then:
+
+1. **Pair:** say "Alexa, pair", then use `bluetoothctl` to scan, `pair`, `trust` and `connect`.
+2. **Bridge:** its page, `http://<host>:8087`, is open to the whole network with no password at first. On a new
+   install, set `WEB_HOST=127.0.0.1` in `containers/bluetooth-bridge.container` and use
+   `ssh -L 8087:127.0.0.1:8087 <host>` until this is done: set a password **and turn on sign-in** (a separate
+   setting: with only a password, the page stays open to anyone), then restart it. To check,
+   `curl -i http://<host>:8087/api/v1/config` should answer 401. Turn off the AI assistant and MCP server too,
+   which are on by default. Then add the Echo, with a name that doesn't contain "echo"
+   (the scripts find the voice Echo by that). It appears in Music Assistant as "Name @ host"; rename it there.
+3. **Volume:** the bridge starts a new speaker at 100%. Turn it down before playing anything. The Echo's own
+   volume applies as well.
+
+- **If the Echo drops the link when idle:** set its idle mode to Keep alive. [Other people's Echos](https://github.com/trudenboy/sendspin-bt-bridge/issues/476) dropped after 2-4 minutes; the one tried here didn't.
+- **Default sound output:** the bridge makes a silent output this machine's default, so other programs' sound doesn't come out of the Echo.
+- **To turn it off:** `systemctl --user mask --now bluetooth-bridge`.
+
 ## Adding a tool
 
 A tool is a Home Assistant script. Put a file in `config/home-assistant-packages/` (see
@@ -110,5 +160,6 @@ A tool is a Home Assistant script. Put a file in `config/home-assistant-packages
 
 ## Not tested yet
 
+- The login screen's WirePlumber staying off after a reboot, and a stock Echo reconnecting over Bluetooth.
 - Music Assistant starting after a reboot, and a Home Assistant restart in the middle of a dip.
 - Qwen4 with two requests at once. It handles one at a time, so a long job elsewhere (OpenCode, Open WebUI) may delay the Echo.

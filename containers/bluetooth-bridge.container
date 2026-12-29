@@ -1,0 +1,39 @@
+# Sendspin Bluetooth Bridge: makes a Bluetooth speaker, such as a stock Echo, a Music Assistant player.
+[Unit]
+Description=Bluetooth speakers for Music Assistant (halo-assistant)
+Wants=pipewire-pulse.socket
+After=pipewire-pulse.socket wireplumber.service music-assistant.service
+
+[Container]
+ContainerName=bluetooth-bridge
+# 3.5.1, pinned by digest
+Image=ghcr.io/trudenboy/sendspin-bt-bridge@sha256:850855435186e8b4cefae6f5d42ad18f07f7a55f3c288a50fe6b00b5e2d62a81
+# Skips the image's own service manager, which wants root.
+Entrypoint=/app/entrypoint.sh
+# The host's own network, so Music Assistant and the bridge can find each other (mDNS).
+Network=host
+# Its page starts with no password. On a new install, use 127.0.0.1 here until you've set one AND turned on
+# sign-in (docs/echo.md).
+Environment=WEB_HOST=0.0.0.0
+Environment=WEB_PORT=8087
+# Runs as you, not root: the Bluetooth and sound sockets check who is asking.
+UserNS=keep-id
+User=1000
+Group=1000
+Volume=bluetooth-bridge:/config:U
+Volume=/run/dbus/system_bus_socket:/run/dbus/system_bus_socket
+Volume=%t/pulse/native:/run/user/1000/pulse/native
+Environment=CONFIG_DIR=/config
+Environment=PULSE_SERVER=unix:/run/user/1000/pulse/native
+Environment=HOME=/tmp
+Environment=TZ=Europe/London
+DropCapability=all
+NoNewPrivileges=true
+
+[Service]
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

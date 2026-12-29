@@ -50,7 +50,11 @@ systemctl --user restart open-terminal.service open-webui.service home-assistant
 if [ "$(systemctl --user is-enabled music-assistant.service 2>/dev/null)" != masked ]; then
   systemctl --user restart music-assistant.service
 fi
+# The same for the Bluetooth bridge: mask it if you have no Bluetooth speaker.
+if [ "$(systemctl --user is-enabled bluetooth-bridge.service 2>/dev/null)" != masked ]; then
+  systemctl --user restart bluetooth-bridge.service
+fi
 echo "Started. Open WebUI: http://localhost:3000 (from a laptop: ssh -L 3000:127.0.0.1:3000 <host>)"
 echo "Home Assistant: http://<host>:8123 (new install: create the owner account now, the first visitor gets it)"
 echo "Music Assistant: http://<host>:8095 (new install: create the admin account now, within 15 minutes)"
-echo "Status: systemctl --user status open-webui open-terminal home-assistant speech-bridge music-assistant"
+echo "Status: systemctl --user status open-webui open-terminal home-assistant speech-bridge music-assistant bluetooth-bridge"
