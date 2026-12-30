@@ -84,7 +84,13 @@ fi
 if [ "$(systemctl --user is-enabled bluetooth-bridge.service 2>/dev/null)" != masked ]; then
   systemctl --user restart bluetooth-bridge.service
 fi
+# The halo-assistant command, and its tab completion if you keep zsh completions there.
+mkdir -p "$HOME/.local/bin"
+ln -sfn "$REPO/bin/halo-assistant" "$HOME/.local/bin/halo-assistant"
+if [ -d "$HOME/.zsh-completion" ]; then
+  ln -sfn "$REPO/completions/_halo-assistant" "$HOME/.zsh-completion/_halo-assistant"
+fi
 echo "Started. Open WebUI: http://localhost:3000 (from a laptop: ssh -L 3000:127.0.0.1:3000 <host>)"
 echo "Home Assistant: http://<host>:8123$HA_NOTE"
 echo "Music Assistant: http://<host>:8095$MA_NOTE"
-echo "Status: systemctl --user status open-webui open-terminal home-assistant speech-bridge music-assistant music-search bluetooth-bridge"
+echo "Status: halo-assistant status"

@@ -1,0 +1,44 @@
+#compdef halo-assistant
+# zsh completion for halo-assistant. Service names come from `halo-assistant _names`.
+
+# _halo_assistant_names restart|logs: offer services not already on the command line.
+_halo_assistant_names() {
+  local -a names
+  names=(${(f)"$(_call_program names halo-assistant _names $1 2>/dev/null)"})
+  _describe -t names service names -F line
+}
+
+_halo-assistant() {
+  local curcontext="$curcontext" state
+  local -a line commands
+  local -A opt_args
+  commands=(
+    'status:show every service, whether it works, and the models'
+    'logs:show the log of a service'
+    'restart:restart one or more services'
+  )
+
+  _arguments -C \
+    '(- *)'{-h,--help}'[show help]' \
+    '1:command:->command' \
+    '*::argument:->args' && return
+
+  case $state in
+    command) _describe -t commands 'halo-assistant command' commands ;;
+    args)
+      local cmd=$words[1]
+      curcontext="${curcontext%:*}-$cmd:"
+      local -a help=('(- *)'{-h,--help}'[show help]')
+      case $cmd in
+        status) _arguments $help ;;
+        logs)
+          _arguments $help \
+            '(-f --follow)'{-f,--follow}'[keep printing new lines]' \
+            '(-n --lines)'{-n,--lines}'[number of lines to show]:lines (default 100)' \
+            '1:service: _halo_assistant_names logs' ;;
+        restart) _arguments $help '*:service: _halo_assistant_names restart' ;;
+      esac ;;
+  esac
+}
+
+_halo-assistant "$@"

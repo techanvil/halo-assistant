@@ -1,13 +1,17 @@
 """Pick songs from the music library that fit a free-form request, such as "something chilled out".
 
+GET / -> {"songs": how many are loaded}
 POST /search {"request": "..."} -> {"songs": [{"uri", "name", "artist"}, ...]}
 
 Qwen4 turns the request into a description like the stored ones, the closest descriptions are found by
 meaning on the CPU, and Qwen4 picks from those. Nothing stays in Qwen4's context between requests.
 The songs and descriptions come from scripts/update_music_search.py, and are reloaded when they change.
 """
-import json, os, random, re, threading, time, urllib.request
+import json, os, random, re, signal, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# As the container's first process it would otherwise ignore a polite stop, and take 10 seconds.
+signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
 
 import numpy as np
 from fastembed import TextEmbedding
@@ -129,6 +133,12 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             print("error:", repr(e), flush=True)
             code, out = 500, {"error": type(e).__name__}
+        self.reply(code, out)
+
+    def do_GET(self):
+        self.reply(200, {"songs": len(lib.get("ids", []))})
+
+    def reply(self, code, out):
         body = json.dumps(out).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")

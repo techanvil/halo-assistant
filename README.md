@@ -139,6 +139,20 @@ Horses", "the latest...", "season two episode three of..."), and pause it, carry
 
 The first time, the Apple TV asks "Open in Plex?".
 
+## Looking after it
+
+```
+halo-assistant status                  # every service, whether it answers, the nightly song job, and the models
+halo-assistant logs music-search -f    # one service's log
+halo-assistant restart music-search
+```
+
+`install.sh` links the command into `~/.local/bin`. `status` exits with 1 if something is wrong. The models have
+their own command, `halo`, from halo-models.
+
+Tab completion for zsh: `install.sh` links `completions/_halo-assistant` into `~/.zsh-completion` if you have that
+folder. Add it to `fpath` in `.zshrc` before `compinit` or oh-my-zsh, then run `rm -f ~/.zcompdump*; exec zsh` once.
+
 ## Starting at boot
 
 `install.sh` sets the containers and the model servers (`halo up assistant`) to start at boot. User

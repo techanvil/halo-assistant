@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Look after the halo-assistant services: status, logs and restart. The models are looked after by halo.
+
+The services come from containers/*.container, so a new one shows up here by itself. Add it to CHECKS
+to have status ask it whether it works.
+"""
+import argparse, json, re, shutil, socket, subprocess, sys, urllib.error, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SONGS_JOB = "music-search-update"
+
+
+def http(url, detail=None):
+    """Any answer below 500 will do. detail turns the reply's JSON into a note."""
+    def check():
+        try:
+            with urllib.request.urlopen(url, timeout=4) as r:
+                return detail(json.load(r)) if detail else ""
+        except urllib.error.HTTPError as e:
+            if e.code >= 500 and e.code != 501:  # 501: alive, but doesn't do GET
+                raise
+            return ""
+    return check
+
+
+def wyoming(port):
+    """Ask what the speech bridge offers. It says nothing about the speech models behind it."""
+    def check():
+        with socket.create_connection(("127.0.0.1", port), 4) as s:
+            s.sendall(b'{"type": "describe"}\n')
+            if b'"info"' not in s.makefile("rb").readline():
+                raise OSError("unexpected reply")
+        return ""
+    return check
+
+
+# name: (port, check)
+CHECKS = {
+    "home-assistant": (8123, http("http://127.0.0.1:8123/manifest.json")),
+    "speech-bridge": (10300, wyoming(10300)),
+    "music-assistant": (8095, http("http://127.0.0.1:8095/info", lambda j: "" if j.get("status") == "running" else j.get("status", ""))),
+    "music-search": (8011, http("http://127.0.0.1:8011/", lambda j: f'{j["songs"]} songs')),
+    "code-runner": (8010, http("http://127.0.0.1:8010/")),
+    "open-webui": (3000, http("http://127.0.0.1:3000/health")),
+    "open-terminal": (8000, http("http://127.0.0.1:8000/health")),
+    "bluetooth-bridge": (8087, http("http://127.0.0.1:8087/")),
+}
+
+
+def services():
+    """{name: description}, the ones in CHECKS first and in that order."""
+    found = {}
+    for f in sorted((REPO / "containers").glob("*.container")):
+        m = re.search(r"^Description=(.*?)(?: \(halo-assistant\))?$", f.read_text(), re.M)
+        found[f.stem] = m.group(1) if m else ""
+    return {n: found[n] for n in [*(c for c in CHECKS if c in found), *(f for f in found if f not in CHECKS)]}
+
+
+def show(unit, *props):
+    out = subprocess.run(["systemctl", "--user", "show", unit, "-p", ",".join(props), "--timestamp=unix"],
+                         capture_output=True, text=True).stdout
+    return dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+
+
+def when(stamp):
+    """systemd's "@1798594595" as a time, with the date unless it's today."""
+    if not stamp.startswith("@"):
+        return ""
+    t = datetime.fromtimestamp(int(stamp[1:]))
+    return t.strftime("%H:%M" if t.date() == datetime.now().date() else "%a %d %b %H:%M")
+
+
+def state(name):
+    """(state, health, note, whether it's fine)"""
+    s = show(name, "LoadState", "ActiveState", "SubState", "ActiveEnterTimestamp")
+    if s.get("LoadState") == "masked":
+        return "off", "", "turned off with systemctl --user mask", True
+    if s.get("LoadState") == "not-found":
+        return "missing", "", "not installed: run install.sh", False
+    active = s.get("ActiveState", "unknown")
+    if active != "active":
+        # Checking it would start it, so don't.
+        if active == "inactive" and show(f"{name}.socket", "ActiveState").get("ActiveState") == "active":
+            return "asleep", "ok", "starts when needed", True
+        return active, "", s.get("SubState", "") if s.get("SubState") not in (active, "dead") else "", False
+    if name not in CHECKS:
+        return active, "?", "no check for it", True
+    try:
+        return active, "ok", CHECKS[name][1](), True
+    except Exception as e:
+        age = datetime.now().timestamp() - int(s.get("ActiveEnterTimestamp", "@0")[1:] or 0)
+        if age < 60:
+            return active, "wait", f"started {age:.0f} s ago, not ready yet", True
+        reason = getattr(e, "reason", e)
+        return active, "FAIL", getattr(reason, "strerror", None) or str(reason) or type(e).__name__, False
+
+
+def songs_job():
+    s = show(f"{SONGS_JOB}.service", "ActiveState", "Result", "ExecMainExitTimestamp")
+    following = when(show(f"{SONGS_JOB}.timer", "NextElapseUSecRealtime").get("NextElapseUSecRealtime", ""))
+    log = subprocess.run(["journalctl", "--user", "-u", f"{SONGS_JOB}.service", "-n", "200", "-o", "cat", "--no-pager"],
+                         capture_output=True, text=True).stdout
+    lines = [l for l in log.splitlines() if re.match(r"\d+(/\d+$| songs, )", l)]
+    last = when(s.get("ExecMainExitTimestamp", ""))
+    running, ok = s.get("ActiveState") == "activating", s.get("Result") == "success"
+    if running:
+        text = f"running now, {lines[-1] if lines else 'just started'}"
+    elif not last:
+        text = "not run since this machine started"
+    else:
+        text = f"{last}, " + ((lines[-1] if lines else "finished") if ok else f"FAILED: halo-assistant logs {SONGS_JOB}")
+    print(f"\nNew songs described: {text}. Next: {following or 'not scheduled'}")
+    return ok or running
+
+
+def cmd_status(a):
+    names = services()
+    with ThreadPoolExecutor() as pool:
+        states = dict(zip(names, pool.map(state, names)))
+    w = max(map(len, names))
+    print(f"{'SERVICE':{w}}  {'STATE':10} {'PORT':6}  {'HEALTH':6}  DESCRIPTION")
+    for n, (st, health, note, _) in states.items():
+        port = f":{CHECKS[n][0]}" if n in CHECKS else ""
+        print(f"{n:{w}}  {st:10} {port:6}  {health:6}  {names[n]}{f' [{note}]' if note else ''}")
+    fine = songs_job() and all(s[3] for s in states.values())
+    if shutil.which("halo"):
+        print("\nModels (halo status):", flush=True)
+        subprocess.run(["halo", "status"])
+    return 0 if fine else 1
+
+
+def cmd_logs(a):
+    follow = ["-f"] if a.follow else []
+    try:
+        return subprocess.run(["journalctl", "--user", "-u", f"{a.service}.service", "-n", str(a.lines), "--no-pager", *follow]).returncode
+    except KeyboardInterrupt:
+        return 0
+
+
+def cmd_restart(a):
+    return subprocess.run(["systemctl", "--user", "restart", *(f"{n}.service" for n in a.services)]).returncode
+
+
+def cmd_names(a):
+    for n, d in services().items():
+        print(f"{n}:{d}")
+    if a.kind == "logs":
+        print(f"{SONGS_JOB}:The nightly job that describes new songs")
+
+
+def main():
+    p = argparse.ArgumentParser(prog="halo-assistant", description="Look after the halo-assistant services.")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
+    sub.add_parser("status", help="show every service, whether it works, and the models").set_defaults(fn=cmd_status)
+    s = sub.add_parser("logs", help="show a service's log")
+    s.add_argument("service", choices=[*services(), SONGS_JOB], metavar="SERVICE")
+    s.add_argument("-f", "--follow", action="store_true", help="keep printing new lines")
+    s.add_argument("-n", "--lines", type=int, default=100, help="number of lines to show (default 100)")
+    s.set_defaults(fn=cmd_logs)
+    s = sub.add_parser("restart", help="restart one or more services")
+    s.add_argument("services", nargs="+", choices=list(services()), metavar="SERVICE")
+    s.set_defaults(fn=cmd_restart)
+    s = sub.add_parser("_names")  # for tab completion
+    s.add_argument("kind", choices=["restart", "logs"])
+    s.set_defaults(fn=cmd_names)
+    a = p.parse_args()
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
