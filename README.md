@@ -1,9 +1,9 @@
 # halo-assistant
 
 A voice assistant on the Strix Halo box, built on the model servers from
-[`halo-models`](../halo-models). There are two ways in:
+[`halo-models`](https://github.com/techanvil/halo-models). There are two ways in:
 
-- **An Echo Dot**, through Home Assistant: spoken questions, web search, calculations and music. Setup, timings and tips are in [docs/echo.md](docs/echo.md).
+- **An Echo Dot**, through Home Assistant: spoken questions, web search, calculations, music, and looking up and playing films and TV. Setup, timings and tips are in [docs/echo.md](docs/echo.md).
 - **[Open WebUI](https://openwebui.com)** in the browser: typed chat, voice mode, web search and a sandboxed terminal for throwaway coding. What we learned from trying it is in [docs/trial.md](docs/trial.md).
 
 ## Pieces
@@ -19,7 +19,7 @@ A voice assistant on the Strix Halo box, built on the model servers from
 | `bluetooth-bridge` | 8087, 8928 (all interfaces) | [Sendspin Bluetooth Bridge](https://github.com/trudenboy/sendspin-bt-bridge) 3.5.1: makes a Bluetooth speaker, such as a stock Echo, a Music Assistant player. Optional: [setup](docs/echo.md#bluetooth-to-a-stock-echo-being-tried) |
 | `code-runner` | 8010 (127.0.0.1) | Runs short Python programs for the Echo. No network, no files, 10 seconds, 512 MB, 2 cores |
 
-All are podman quadlets (systemd user services), with images pinned by digest.
+All are podman quadlets (systemd user services), with images pinned by digest. `code-runner` and `music-search` are built here by `install.sh`.
 
 - **Open WebUI networking:** it reaches the host's 127.0.0.1 through pasta's host-loopback mapping, which appears as `169.254.1.3` inside the container.
 - **What the sandbox can reach:** the internet, so pip and npm installs work, but **not** services on the host, even those on 0.0.0.0. Its traffic is tied to the `enp191s0` interface; change that in `containers/open-terminal.container` if the machine moves to wifi. It can still reach other machines on your LAN.
@@ -30,6 +30,7 @@ All are podman quadlets (systemd user services), with images pinned by digest.
 ```
 halo up assistant        # Qwen4, speech-to-text and Kokoro (from halo-models)
 ./install.sh             # creates .env with random keys, installs and starts the containers
+halo-assistant status    # checks that everything answers
 ssh -L 3000:127.0.0.1:3000 <this host>   # on your laptop, then open http://localhost:3000
 ```
 
@@ -99,10 +100,11 @@ On 7 harder sums (2026-12-27), Qwen4 was right with and without it, but took 0.9
 
 ## Music on the Echo
 
-`config/home-assistant-packages/play_music.yaml` gives Qwen4 two tools that work through Music Assistant:
+`config/home-assistant-packages/play_music.yaml` gives Qwen4 two tools that work through Music Assistant.
+Expose both to Assist, "Play music" and "Control music":
 
 - **Play music:** radio stations and genres, songs, albums, artists, playlists and liked songs, on the Echo or on another player by name ("on the hi-fi").
-- **Free-form requests:** "something chilled out", "British ska from around 1980". The `music-search` container finds songs in the library that fit; see [docs/echo.md](docs/echo.md#free-form-requests).
+- **Free-form requests (part of Play music):** "something chilled out", "British ska from around 1980". The `music-search` container finds songs in the library that fit, from descriptions Qwen4 writes beforehand. A nightly job does that at 4:30; to have them sooner on a new install, run `scripts/update_music_search.py` once the library has synced (about 22 minutes for 3,500 songs). More in [docs/echo.md](docs/echo.md#free-form-requests).
 - **Control music:** stop, carry on, skip, volume, "what's playing?" and moving the music to another player.
 
 `music_dip.yaml` turns down music playing elsewhere while the Echo is listening or answering. Setup and
@@ -166,12 +168,14 @@ The models also need the GPU and NPU. Linux gives you those while you're logged 
 desktop, which automatic login takes care of here. Without automatic login, or to keep access after
 logging out of the desktop, join the `render` group (`sudo usermod -aG render $USER`, then reboot).
 
-If something doesn't come up:
-`systemctl --user status halo-assistant-models` and `halo status`.
+If something doesn't come up, `halo-assistant status` shows what. For the models, see
+`systemctl --user status halo-assistant-models`.
 
 ## Stopping
 
 ```
-systemctl --user stop open-webui open-terminal home-assistant speech-bridge music-assistant music-search bluetooth-bridge code-runner.socket code-runner
+systemctl --user stop open-webui open-terminal home-assistant speech-bridge music-assistant music-search bluetooth-bridge code-runner.socket code-runner music-search-update.timer
 halo down
 ```
+
+They start again at the next boot, or with `./install.sh`.
