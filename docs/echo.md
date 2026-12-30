@@ -97,6 +97,7 @@ What we learned:
 ### Why it's built this way
 
 - **Scripts, not Home Assistant's own media commands:** with no player named, its volume command changes every matching player in the room. With the players exposed, Qwen4 also tried to "turn on" the Echo's built-in player to play the radio, and could see the dipped volume.
+- **Hidden players need explaining:** Qwen4 can't see them, so it said there was no "globe" without trying. The tools' main descriptions say that speakers can have any name; saying so in the `where` field alone didn't work.
 - **Searching Radio Browser directly:** Music Assistant's radio search isn't sorted by popularity. Genre tags are loose too, so a station with the genre in its name wins.
 - **Volume on an AirPlay amplifier:** Music Assistant doesn't set a starting volume, so the amplifier plays at whatever level it was left at, while the level shown was wrong and on another scale. MusicCast support fixed the readings. There's still no limit on the starting volume.
 - **Load:** Spotify to the amplifier as a continuous stream takes about 10% of one CPU core and 1 GB of memory.

@@ -24,11 +24,13 @@ script:
   play_music:
     alias: Play music
     description: >-
-      Play radio, or music from the user's own library and Spotify, on this speaker unless another place is
-      named. Give exactly one of station, genre, song, album, artist, playlist, liked or request. Use genre for just the
-      name of a kind of music ("some jazz"), and request for anything described more loosely ("something chilled out"). This always starts something new: to put what is already playing on another player ("play it on
-      the hi-fi"), use control_music with move instead. It starts playing straight away, so reply with only a few words saying what is
-      playing. For stopping, skipping and volume use control_music.
+      Play radio, or music from the user's own library and Spotify, on this speaker unless another place is named.
+      Speakers can have any name, such as "the globe" or "the shed", and are never in your list of devices: pass the
+      name on as where. Give exactly one of station, genre, song, album, artist, playlist, liked or request. Use
+      genre for just the name of a kind of music ("some jazz"), and request for anything described more loosely
+      ("something chilled out"). This always starts something new: to put what is already playing on another player
+      ("play it on the hi-fi"), use control_music with move instead. It starts playing straight away, so reply with
+      only a few words saying what is playing. For stopping, skipping and volume use control_music.
     icon: mdi:radio
     mode: queued
     fields:
@@ -264,9 +266,12 @@ script:
     alias: Control music
     description: >-
       Control the music or radio, or find out what is playing. Use it for stop, pause, carry on, skip, volume,
-      "what's playing?" and moving the music to another player. It acts on whatever is playing now unless a
-      player is named. It can control the Echo, hi-fi and other players even if they aren't in your list of devices.
-      Afterwards reply with only a word or two, such as "Done", except to say what is playing.
+      "what's playing?" and moving the music to another player ("play this on the hi-fi": "this" and "it" mean
+      whatever is playing). It acts on whatever is playing now unless a player is named. Music speakers can have any
+      name, such as "the hi-fi", "the globe" or "the shed", and are never in your list of devices. So if the user
+      wants something you don't recognise turned up, turned down or stopped, use this tool with that name as where;
+      it says if there's no such player. Afterwards reply with only a word or two, such as "Done", except to say
+      what is playing.
     icon: mdi:play-pause
     mode: queued
     fields:
