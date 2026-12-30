@@ -49,6 +49,7 @@ From the server logs of five voice turns, before any changes. Network and playba
 
 Changes made, not re-measured since:
 
+- Speech-to-text moved from the NPU to the GPU (2026-12-30): about 0.1 s for short requests.
 - The silence wait is 800 ms.
 - A second model entry, `Voice`: no thinking, no sandbox, and only the time, web search and memory tools (8 built-in tools instead of 22, 4.9k characters of definitions instead of 31.5k).
 - Follow-up suggestions off for every model: they used the GPU for 1.4-2.4 s after each reply.

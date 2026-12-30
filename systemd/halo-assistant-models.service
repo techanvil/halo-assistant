@@ -1,5 +1,5 @@
 # Starts the model servers the assistant needs (Qwen4, speech-to-text, Kokoro) at boot, through
-# halo-models. Installed and enabled by install.sh. Needs lingering and access to the GPU and NPU:
+# halo-models. Installed and enabled by install.sh. Needs lingering and access to the GPU:
 # see "Starting at boot" in the README.
 [Unit]
 Description=Start the halo-models servers for halo-assistant
@@ -12,7 +12,7 @@ RemainAfterExit=yes
 # Does nothing for servers that are already running.
 ExecStart=%h/.local/bin/halo up assistant
 TimeoutStartSec=900
-# For example, if it starts before the desktop login that gives access to the GPU and NPU.
+# For example, if it starts before the desktop login that gives access to the GPU.
 Restart=on-failure
 RestartSec=30
 

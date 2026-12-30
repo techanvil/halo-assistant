@@ -76,9 +76,8 @@ each time the container starts, to `VOICE_SILENCE_MS` in `config/open-webui.env`
 ## GPU and NPU
 
 Heavy GPU work and NPU work at the same time can hang Strix Halo machines (see halo-models
-`docs/notes.md`). Voice mode runs one step at a time: speech-to-text on the NPU, then the LLM on
-the GPU, then Kokoro on the CPU. So this setup never overlaps the GPU and NPU. Don't point Open
-WebUI's TTS at the cloned voices (NPU) while trying long replies.
+`docs/notes.md`). This setup doesn't use the NPU: speech-to-text and the LLM run on the
+GPU, and Kokoro on the CPU. Don't point Open WebUI's TTS at the cloned voices, which do use the NPU.
 
 ## Web search on the Echo
 
@@ -164,7 +163,7 @@ services only run without a login session if lingering is on (once):
 sudo loginctl enable-linger $USER
 ```
 
-The models also need the GPU and NPU. Linux gives you those while you're logged in at the machine's own
+The models also need the GPU. Linux gives you access to it while you're logged in at the machine's own
 desktop, which automatic login takes care of here. Without automatic login, or to keep access after
 logging out of the desktop, join the `render` group (`sudo usermod -aG render $USER`, then reboot).
 

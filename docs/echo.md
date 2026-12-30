@@ -5,7 +5,7 @@ Assistant as the hub and every model on this machine. Set up 2026-12-27.
 
 ```
 Echo (wake word, microphones, speaker)
-  -> Home Assistant -> speech-bridge -> Qwen3-ASR (NPU)     your words as text
+  -> Home Assistant -> speech-bridge -> Qwen3-ASR (GPU)     your words as text
                     -> Qwen4 (GPU)                          the reply; may call web_search, run_python,
                                                            play_music or control_music
                     -> speech-bridge -> Kokoro (CPU)        spoken a sentence at a time
@@ -47,7 +47,7 @@ ended that way without it, and one with it. Quoting the phrases to avoid seems t
 | Step | Time |
 |---|---|
 | Silence before Home Assistant decides you've finished | 0.7 s (Default), 1.25 s (Relaxed), 0.25 s (Aggressive) |
-| Speech-to-text | 0.4-0.8 s for short requests |
+| Speech-to-text | about 0.1 s for short requests, under 0.2 s if the LLM is busy with something else |
 | Qwen4's first token, prompt cached | about 0.1 s |
 | Kokoro's first audio | 0.2-0.3 s |
 | Whole reply from Qwen4: simple fact / web search / calculation | 0.4-0.6 s / 2-2.5 s / 1-2.3 s |
@@ -170,7 +170,7 @@ A tool is a Home Assistant script. Put a file in `config/home-assistant-packages
 - **Home Assistant's listen address:** a new `http:` setting is on trial for 5 minutes, then dropped unless confirmed in the UI. `server_host: 127.0.0.1` in YAML therefore opens to the LAN by itself.
 - **systemd socket activation works with `Network=none`:** systemd holds a port on 127.0.0.1 and passes it to the container, which can answer requests without having any network. No relay needed.
 - **Killing a fork bomb:** one `kill(-1)` misses processes that are just being created, so repeat until none are left. Cap the program's processes well below the container's `PidsLimit`, or there's no room to start the cleanup.
-- **GPU and NPU at boot:** without the `render` group, access depends on being logged in at the desktop. Automatic login covers it here (see the README).
+- **GPU at boot:** without the `render` group, access depends on being logged in at the desktop. Automatic login covers it here (see the README).
 - **Bluetooth error in Home Assistant:** it finds the host's adapter but has no D-Bus in the container. Disable that entry; the Echo works as a Bluetooth proxy by itself.
 
 - **Template conditions must give true or false:** `{{ a and b }}` gives b's value, and a name doesn't count as true. Compare instead: `b != ''`.
