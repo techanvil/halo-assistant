@@ -1,0 +1,24 @@
+# Finds songs in the library that fit a free-form request ("something chilled out"), for play_music.
+[Unit]
+Description=Music search (halo-assistant)
+
+[Container]
+ContainerName=music-search
+# Built by install.sh from containers/music-search
+Image=localhost/halo-music-search:latest
+# The host's network, to reach Qwen4 on 127.0.0.1:8080. Listens on 127.0.0.1:8011 only.
+Network=host
+Volume=%h/.local/share/halo-assistant/music-search:/data:ro
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+# The tokenizer would otherwise start a thread per core.
+Environment=RAYON_NUM_THREADS=8
+PidsLimit=128
+
+[Service]
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

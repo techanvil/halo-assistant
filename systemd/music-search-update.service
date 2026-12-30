@@ -1,0 +1,6 @@
+[Unit]
+Description=Describe newly added songs for music search (halo-assistant)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -u @REPO@/scripts/update_music_search.py

@@ -12,14 +12,21 @@ rest_command:
     timeout: 6
     headers:
       User-Agent: halo-assistant
+  # The music-search container: finds songs in the library that fit a free-form request.
+  music_search:
+    url: http://127.0.0.1:8011/search
+    method: post
+    timeout: 30
+    content_type: application/json
+    payload: "{{ {'request': request} | to_json }}"
 
 script:
   play_music:
     alias: Play music
     description: >-
       Play radio, or music from the user's own library and Spotify, on this speaker unless another place is
-      named. Give exactly one of station, genre, song, album, artist, playlist or liked. Use genre for a
-      kind of music. This always starts something new: to put what is already playing on another player ("play it on
+      named. Give exactly one of station, genre, song, album, artist, playlist, liked or request. Use genre for just the
+      name of a kind of music ("some jazz"), and request for anything described more loosely ("something chilled out"). This always starts something new: to put what is already playing on another player ("play it on
       the hi-fi"), use control_music with move instead. It starts playing straight away, so reply with only a few words saying what is
       playing. For stopping, skipping and volume use control_music.
     icon: mdi:radio
@@ -57,9 +64,17 @@ script:
           text:
       liked:
         name: Liked songs
-        description: True to play the user's liked or favourite songs in random order.
+        description: True to play the user's liked or favourite songs in random order. To choose among them, use request.
         selector:
           boolean:
+      request:
+        name: Request
+        description: >-
+          A description of the songs wanted, in the user's own words: a mood, style, era, occasion or likeness, for example
+          "something chilled out", "British ska from around 1980" or "something like Portishead". Finds fitting songs in
+          the user's own library. Leave out where to play it.
+        selector:
+          text:
       where:
         name: Where
         description: >-
@@ -87,11 +102,12 @@ script:
       echo: &echo "{{ players | select('search', 'echo') | first | default('') }}"
       player: "{{ named if place else echo }}"
       kind: >-
-        {% if liked | default(false) | bool(false) %}liked{% elif playlist | default('', true) %}playlist{% elif song | default('', true) %}song
-        {% elif album | default('', true) %}album{% elif artist | default('', true) %}artist{% else %}radio{% endif %}
+        {% if liked | default(false) | bool(false) and not request | default('', true) %}liked{% elif playlist | default('', true) %}playlist{% elif song | default('', true) %}song
+        {% elif album | default('', true) %}album{% elif artist | default('', true) %}artist
+        {%- elif request | default('', true) %}request{% else %}radio{% endif %}
       wanted: >-
         {{ {'liked': 'Liked Songs', 'playlist': playlist | default('') | regex_replace('(?i)\\b(my|the|playlist)\\b', ''),
-        'song': song | default(''), 'album': album | default(''), 'artist': artist | default(''),
+        'song': song | default(''), 'album': album | default(''), 'artist': artist | default(''), 'request': request | default(''),
         'radio': station | default('', true) or genre | default('', true)}[kind] | string | trim }}
       by: "{{ 'name' if station | default('', true) else 'tag' }}"
       # Fixed choices for the main BBC stations, so "Radio 4" can't become Radio 4 Extra.
@@ -166,7 +182,7 @@ script:
       - repeat:
           for_each: [true, false]
           sequence:
-            - if: "{{ kind != 'radio' and not pick and (repeat.item or kind != 'liked') }}"
+            - if: "{{ kind not in ['radio', 'request'] and not pick and (repeat.item or kind != 'liked') }}"
               then:
                 - action: music_assistant.search
                   data:
@@ -195,6 +211,24 @@ script:
                       {% set who = (ns.best.artists | default([], true)) | map(attribute='name') | join(' and ') %}
                       {{ ['the liked songs' if kind == 'liked' else ns.best.name ~ (' by ' ~ who if who else ''), ns.best.uri] }}
                       {% else %}{{ [] }}{% endif %}
+      - if: "{{ kind == 'request' }}"
+        then:
+          - action: rest_command.music_search
+            data:
+              request: "{{ wanted }}"
+            response_variable: found
+            continue_on_error: true
+          - if: "{{ found is not defined or found.status != 200 }}"
+            then:
+              - variables:
+                  answer: {error: The music search isn't working just now. Tell the user.}
+              - stop: Search failed
+                response_variable: answer
+          - variables:
+              pick: >-
+                {% set s = found.content.songs %}
+                {{ [s | length ~ ' songs, starting with ' ~ s[0].name ~ ' by ' ~ s[0].artist if s | length > 1 else s[0].name ~ ' by ' ~ s[0].artist,
+                s | map(attribute='uri') | list] if s else [] }}
       - if: "{{ not pick }}"
         then:
           - variables:
@@ -217,8 +251,8 @@ script:
         target:
           entity_id: "{{ player }}"
         data:
-          media_id: "{{ 'radiobrowser://radio/' if kind == 'radio' }}{{ pick[1] }}"
-          media_type: "{{ {'song': 'track', 'liked': 'playlist'}.get(kind, kind) }}"
+          media_id: "{{ 'radiobrowser://radio/' ~ pick[1] if kind == 'radio' else pick[1] }}"
+          media_type: "{{ {'song': 'track', 'liked': 'playlist', 'request': 'track'}.get(kind, kind) }}"
           enqueue: replace
           shuffle: "{{ kind in ['liked', 'artist'] }}"
       - variables:

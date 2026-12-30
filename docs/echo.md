@@ -78,6 +78,22 @@ connect it to the voice assistant.
 - **Songs, albums, artists, playlists:** the library first, then every music source. That's quicker and avoids Spotify's rate limit.
 - **The dip:** the Echo turns down its own music when it hears its wake word, but can't do so for other speakers. Home Assistant lowers those by 20 points until the reply ends. A volume asked for meanwhile becomes the level to go back to.
 
+### Free-form requests
+
+"Play something chilled out", "British ska from around 1980", "something like Portishead": `play_music`'s `request`
+goes to the `music-search` container, which picks up to 20 songs from the library.
+
+1. **Beforehand:** `scripts/update_music_search.py` has Qwen4 write one line about each song (genre, decade, origin, vocals, energy, moods, occasions), kept in `~/.local/share/halo-assistant/music-search`. Run it once after installing, when the library has synced: about 22 minutes for 3,500 songs. A timer describes new songs at 4:30 every night.
+2. **When asked:** Qwen4 writes what the ideal song's line would say, the 60 closest are found by meaning (bge-small, on the CPU), and Qwen4 picks from those. About 3 s.
+
+What we learned:
+
+- **The whole library in the prompt also works,** and is about as good, but it's 110,000 tokens: 39 s for the first request, then about 1 s while Gufo keeps it cached. Not worth it for occasional use.
+- **Searching with the request alone isn't enough:** it matches words in titles. Turning it into an ideal description first fixed that, and a limit of 4 songs per artist stops one from taking over. The limit is lifted when one artist is clearly the answer.
+- **Qwen4 judges energy by mood:** it calls dreamy drum and bass "low energy", so calm requests leave out fast genres in code unless they're asked for.
+- **Descriptions come from Qwen4's knowledge, not the sound,** so some are wrong, mostly for obscure tracks and remixes. To correct one, edit its line in `descriptions.jsonl`; the service notices.
+- **Variety:** songs picked in the last 12 hours rank slightly lower, until the service restarts. The six best matches come first, shuffled.
+
 ### Why it's built this way
 
 - **Scripts, not Home Assistant's own media commands:** with no player named, its volume command changes every matching player in the room. With the players exposed, Qwen4 also tried to "turn on" the Echo's built-in player to play the radio, and could see the dipped volume.

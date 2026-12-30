@@ -15,6 +15,7 @@ A voice assistant on the Strix Halo box, built on the model servers from
 | `home-assistant` | 8123 (all interfaces) | Home Assistant 2026.12.3, the hub for an Echo Dot 2 running [echo-dot-assist](https://github.com/Gamer92000/echo-dot-assist). It uses Qwen4 through its llama.cpp integration (`http://127.0.0.1:8080/v1`) and speech through the bridge |
 | `speech-bridge` | 10300 (127.0.0.1) | [wyoming_openai](https://github.com/roryeckel/wyoming_openai) 0.11.0: gives Home Assistant the halo-models speech-to-text and Kokoro over the Wyoming protocol. Settings in `config/speech-bridge.env` |
 | `music-assistant` | 8095, 8097, 8927 (all interfaces) | [Music Assistant](https://music-assistant.io) 2.11.3: radio, Spotify and other music, played on the Echo and other speakers |
+| `music-search` | 8011 (127.0.0.1) | Finds songs in the library that fit a free-form request ("something chilled out"). About 300 MB of memory |
 | `bluetooth-bridge` | 8087, 8928 (all interfaces) | [Sendspin Bluetooth Bridge](https://github.com/trudenboy/sendspin-bt-bridge) 3.5.1: makes a Bluetooth speaker, such as a stock Echo, a Music Assistant player. Optional: [setup](docs/echo.md#bluetooth-to-a-stock-echo-being-tried) |
 | `code-runner` | 8010 (127.0.0.1) | Runs short Python programs for the Echo. No network, no files, 10 seconds, 512 MB, 2 cores |
 
@@ -101,6 +102,7 @@ On 7 harder sums (2026-12-27), Qwen4 was right with and without it, but took 0.9
 `config/home-assistant-packages/play_music.yaml` gives Qwen4 two tools that work through Music Assistant:
 
 - **Play music:** radio stations and genres, songs, albums, artists, playlists and liked songs, on the Echo or on another player by name ("on the hi-fi").
+- **Free-form requests:** "something chilled out", "British ska from around 1980". The `music-search` container finds songs in the library that fit; see [docs/echo.md](docs/echo.md#free-form-requests).
 - **Control music:** stop, carry on, skip, volume, "what's playing?" and moving the music to another player.
 
 `music_dip.yaml` turns down music playing elsewhere while the Echo is listening or answering. Setup and
@@ -156,6 +158,6 @@ If something doesn't come up:
 ## Stopping
 
 ```
-systemctl --user stop open-webui open-terminal home-assistant speech-bridge music-assistant bluetooth-bridge code-runner.socket code-runner
+systemctl --user stop open-webui open-terminal home-assistant speech-bridge music-assistant music-search bluetooth-bridge code-runner.socket code-runner
 halo down
 ```

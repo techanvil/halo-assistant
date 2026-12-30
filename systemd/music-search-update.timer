@@ -1,0 +1,9 @@
+[Unit]
+Description=Describe newly added songs every night (halo-assistant)
+
+[Timer]
+OnCalendar=*-*-* 04:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -63,11 +63,19 @@ cp "$REPO/systemd/halo-assistant-models.service" "$HOME/.config/systemd/user/"
 podman build -q -t localhost/halo-code-runner:latest "$REPO/containers/code-runner"
 cp "$REPO/systemd/code-runner.socket" "$HOME/.config/systemd/user/"
 
+# Music search, and the nightly job that describes newly added songs for it.
+mkdir -p "$HOME/.local/share/halo-assistant/music-search"
+podman build -q -t localhost/halo-music-search:latest "$REPO/containers/music-search"
+for f in service timer; do
+  sed "s|@REPO@|$REPO|g" "$REPO/systemd/music-search-update.$f" > "$HOME/.config/systemd/user/music-search-update.$f"
+done
+
 systemctl --user daemon-reload
 systemctl --user enable --quiet halo-assistant-models.service
 systemctl --user enable --now --quiet code-runner.socket
 systemctl --user try-restart code-runner.service
-systemctl --user restart open-terminal.service open-webui.service home-assistant.service speech-bridge.service
+systemctl --user enable --now --quiet music-search-update.timer
+systemctl --user restart open-terminal.service open-webui.service home-assistant.service speech-bridge.service music-search.service
 # Music Assistant stays off if you turned it off with "systemctl --user mask".
 if [ "$(systemctl --user is-enabled music-assistant.service 2>/dev/null)" != masked ]; then
   systemctl --user restart music-assistant.service
@@ -79,4 +87,4 @@ fi
 echo "Started. Open WebUI: http://localhost:3000 (from a laptop: ssh -L 3000:127.0.0.1:3000 <host>)"
 echo "Home Assistant: http://<host>:8123$HA_NOTE"
 echo "Music Assistant: http://<host>:8095$MA_NOTE"
-echo "Status: systemctl --user status open-webui open-terminal home-assistant speech-bridge music-assistant bluetooth-bridge"
+echo "Status: systemctl --user status open-webui open-terminal home-assistant speech-bridge music-assistant music-search bluetooth-bridge"
