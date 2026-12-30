@@ -49,7 +49,7 @@ ended that way without it, and one with it. Quoting the phrases to avoid seems t
 | Silence before Home Assistant decides you've finished | 0.7 s (Default), 1.25 s (Relaxed), 0.25 s (Aggressive) |
 | Speech-to-text | about 0.1 s for short requests, under 0.2 s if the LLM is busy with something else |
 | Qwen4's first token, prompt cached | about 0.1 s |
-| Kokoro's first audio | 0.2-0.3 s |
+| Kokoro's first audio | about 0.3 s. Long first sentences too, with `bm_daniel`: it speaks the first clause while generating the rest (see halo-models `docs/notes.md`) |
 | Whole reply from Qwen4: simple fact / web search / calculation | 0.4-0.6 s / 2-2.5 s / 1-2.3 s |
 
 - **Cut off mid-sentence?** It's nearly always the 0.7 s of silence. Set "Finished speaking detection" to Relaxed on the Echo's device page. There's also a 15 s limit on a request, with no setting found.
