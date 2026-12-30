@@ -77,7 +77,8 @@ each time the container starts, to `VOICE_SILENCE_MS` in `config/open-webui.env`
 
 Heavy GPU work and NPU work at the same time can hang Strix Halo machines (see halo-models
 `docs/notes.md`). This setup doesn't use the NPU: speech-to-text and the LLM run on the
-GPU, and Kokoro on the CPU. Don't point Open WebUI's TTS at the cloned voices, which do use the NPU.
+GPU, and Kokoro on the CPU. The cloned voices in halo-models also run on the GPU, so they're safe to use,
+but the LLM writes at about half speed while they're being generated.
 
 ## Web search on the Echo
 
