@@ -46,6 +46,22 @@ Then, once, in the browser (the first account created becomes the admin):
    - Turn on Builtin Tools and the machine under Features.
 4. **Voice:** the microphone needs a secure page; `http://localhost` through the tunnel counts. Voice mode uses Qwen3-ASR to transcribe and Kokoro `bm_george` to speak.
 
+## Easier addresses
+
+A reverse proxy such as [Caddy](https://caddyserver.com) can give the web pages here HTTPS addresses on your
+own domain. It isn't part of this repo. For example, with the proxy on the same host:
+
+| Address | Proxied to | What |
+|---|---|---|
+| `https://chat.<domain>` | `127.0.0.1:3000` | Open WebUI |
+| `https://ha.<domain>` | `127.0.0.1:8123` | Home Assistant |
+| `https://music.<domain>` | `127.0.0.1:8095` | Music Assistant |
+| `https://sendspin-bridge.<domain>` | `127.0.0.1:8087` | Sendspin Bluetooth Bridge |
+
+- **Voice mode:** browsers allow the microphone on HTTPS, so it works at `https://chat.<domain>` without the SSH tunnel.
+- **Home Assistant:** it answers 400 until it trusts the proxy. At `http://<this host>:8123`, go to Settings → System → Network, turn on "Trust X-Forwarded-For" and add `127.0.0.1` to "Trusted proxies". It restarts; confirm the new settings within 5 minutes or it goes back to the old ones.
+- **Passwords:** the proxy adds none, so each service still needs its own sign-in. The direct ports listed under [Pieces](#pieces) stay open too.
+
 ## Voice mode's silence wait
 
 Open WebUI waits for 2 s of silence before it decides you've finished speaking, and has no setting
