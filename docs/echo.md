@@ -132,7 +132,9 @@ an hour with nothing playing.
 
 If the Echo says it's connected but `wpctl status` lists no output for it, another WirePlumber has claimed
 Bluetooth audio. The login screen runs its own, and by default only the session showing on the monitor
-gets Bluetooth. Two settings fix that, both outside this repo, so a new install needs them again:
+gets Bluetooth. The first two settings below fix that. The third stops an Echo that reconnects by itself, such as
+after a power cut, from joining as an audio source, which leaves no output and plays silently. All three
+are outside this repo, so a new install needs them again:
 
 1. Stop the login screen starting WirePlumber (it loses its sound; yours isn't affected):
 
@@ -152,6 +154,15 @@ gets Bluetooth. Two settings fix that, both outside this repo, so a new install 
      main = {
        monitor.bluez.seat-monitoring = disabled
      }
+   }
+   ```
+3. Don't receive music over Bluetooth (so a phone can't play through this machine; headsets and their
+   microphones aren't blocked). Put this in `51-bluetooth-no-incoming-music.conf` in the same folder, then
+   restart WirePlumber again:
+
+   ```
+   monitor.bluez.properties = {
+     bluez5.roles = [ a2dp_source bap_sink bap_source hsp_hs hsp_ag hfp_hf hfp_ag ]
    }
    ```
 
