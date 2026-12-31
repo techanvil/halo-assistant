@@ -1,4 +1,5 @@
-# Lets you change the assistant's voice by asking, or describe a new one ("speak like an old pirate"). It works
+# Lets you change the assistant's voice by asking, describe a new one ("speak like an old pirate"), or clone
+# yours by talking to the Echo ("clone my voice"). It works
 # through the voices service in halo-models, and only while the assistant's voice is set to "current". Offered to
 # the language model once the scripts are exposed to Assist.
 rest_command:
@@ -20,6 +21,20 @@ rest_command:
     content_type: application/json
     payload: >-
       {{ {"name": name, "description": description, "text": text} | to_json }}
+  # From here the voices service keeps what it's sent to transcribe, until clone_voice or 90 s without speech.
+  listen_for_voice:
+    url: http://127.0.0.1:8089/voices/listen
+    method: post
+    timeout: 10
+    content_type: application/json
+    payload: >-
+      {{ {"name": name, "replace": replace} | to_json }}
+  clone_voice:
+    url: http://127.0.0.1:8089/voices/clone
+    method: post
+    timeout: 60
+    content_type: application/json
+    payload: "{}"
 
 script:
   change_voice:
@@ -52,6 +67,9 @@ script:
               voice: "{{ voice }}"
             response_variable: result
             continue_on_error: true
+          # Speech is cached under the voice's name, always "current", so it would come back in the old voice.
+          - action: tts.clear_cache
+            continue_on_error: true
       - variables:
           answer: >-
             {% if result is defined and result.content is mapping %}{{ result.content }}
@@ -64,7 +82,7 @@ script:
     description: >-
       Make a new voice from a description and start speaking with it. Use it only when the user asks for a new voice or
       describes one that doesn't exist yet, such as "talk like an old pirate". For a voice that exists, use Change
-      voice. It takes about ten seconds. Your reply is already spoken in the new voice, so keep it to a few words.
+      voice. To copy the voice of somebody in the room, use Clone voice. It takes about ten seconds. Your reply is already spoken in the new voice, so keep it to a few words.
     icon: mdi:account-voice
     mode: queued
     fields:
@@ -102,9 +120,142 @@ script:
           text: "{{ text | default('', true) }}"
         response_variable: result
         continue_on_error: true
+      - action: tts.clear_cache
+        continue_on_error: true
       - variables:
           answer: >-
             {% if result is defined and result.content is mapping %}{{ result.content }}
             {% else %}{{ {"error": "The voice server isn't answering. Tell the user you couldn't make the voice."} }}{% endif %}
       - stop: Voice made
         response_variable: answer
+
+  clone_voice:
+    alias: Clone voice
+    description: >-
+      Clone the voice of somebody in the room by recording them, and start speaking with it. Use it when the user asks
+      you to clone, copy or learn their voice or that of someone with them. You need a name for it: if they haven't said
+      whose voice it is, ask what to call it first. It only gets things ready: the recording starts by itself after your
+      reply, with its own instructions, so reply with just "Right." and don't ask anything.
+    icon: mdi:account-voice
+    mode: single
+    fields:
+      name:
+        name: Name
+        description: The person's first name, or whatever they want the voice to be called.
+        required: true
+        selector:
+          text:
+      replace:
+        name: Replace
+        description: >-
+          True only if the user wants to record a voice again that was cloned before. Otherwise leave it out.
+        selector:
+          boolean:
+    sequence:
+      - variables:
+          # The Echo that's being spoken to is the one that isn't idle.
+          satellite: >-
+            {{ states.assist_satellite | rejectattr('state', 'in', ['idle', 'unavailable', 'unknown'])
+            | map(attribute='entity_id') | first | default('') }}
+      - if: "{{ satellite == '' }}"
+        then:
+          - variables:
+              answer: {"error": "This only works when the user asks by talking to the Echo. Tell them that."}
+          - stop: Not asked on an Echo
+            response_variable: answer
+      - action: rest_command.listen_for_voice
+        data:
+          name: "{{ name }}"
+          replace: "{{ replace | default(false, true) | bool(false) }}"
+        response_variable: result
+        continue_on_error: true
+      - variables:
+          ready: "{{ result is defined and result.content is mapping and 'name' in result.content }}"
+      - if: "{{ ready }}"
+        then:
+          # In the background, as the question can only be asked once this request has been answered.
+          - action: script.turn_on
+            target:
+              entity_id: script.record_voice
+            data:
+              variables:
+                satellite: "{{ satellite }}"
+      - variables:
+          answer: >-
+            {% if ready %}{{ {"status": "The recording starts after your reply. Reply with just: Right."} }}
+            {% elif result is defined and result.content is mapping %}{{ result.content }}
+            {% else %}{{ {"error": "The voice server isn't answering. Tell the user you couldn't clone the voice."} }}{% endif %}
+      - stop: Ready to record
+        response_variable: answer
+
+  # Not for the language model: don't expose this one.
+  record_voice:
+    alias: Record voice (used by Clone voice)
+    icon: mdi:microphone
+    mode: single
+    fields:
+      satellite:
+        name: Satellite
+        required: true
+        selector:
+          entity:
+            filter:
+              domain: assist_satellite
+    sequence:
+      - variables:
+          # Relaxed waits through longer pauses.
+          patience: >-
+            {{ device_entities(device_id(satellite)) | select('match', 'select\\.')
+            | select('search', 'finished_speaking') | first | default('') }}
+          usual: "{{ states(patience) if patience != '' else '' }}"
+          done: false
+          short: false
+      - wait_template: "{{ is_state(satellite, 'idle') }}"
+        timeout: 30
+      - delay: 0.5
+      - if: "{{ patience != '' }}"
+        then:
+          - action: select.select_option
+            target:
+              entity_id: "{{ patience }}"
+            data:
+              option: relaxed
+            continue_on_error: true
+      - repeat:
+          sequence:
+            - action: assist_satellite.ask_question
+              data:
+                entity_id: "{{ satellite }}"
+                preannounce: false
+                question: >-
+                  {% if repeat.index == 1 %}When I stop talking, speak for about ten seconds in your normal voice,
+                  without long pauses. You could tell me about your day. Go ahead.
+                  {% else %}I need a bit more. Please keep talking.{% endif %}
+              response_variable: said
+              continue_on_error: true
+            - action: rest_command.clone_voice
+              response_variable: result
+              continue_on_error: true
+            - variables:
+                done: "{{ result is defined and result.content is mapping and 'voice' in result.content }}"
+                short: "{{ result is defined and result.status | default(0) == 409 }}"
+          until: "{{ done or not short or repeat.index >= 3 }}"
+      - if: "{{ usual in ['default', 'relaxed', 'aggressive'] }}"
+        then:
+          - action: select.select_option
+            target:
+              entity_id: "{{ patience }}"
+            data:
+              option: "{{ usual }}"
+            continue_on_error: true
+      - action: tts.clear_cache
+        continue_on_error: true
+      - action: assist_satellite.announce
+        target:
+          entity_id: "{{ satellite }}"
+        data:
+          preannounce: false
+          message: >-
+            {% if done %}All done. This is what I sound like now.
+            {% elif short %}Sorry, I didn't hear enough to clone your voice.
+            {% else %}Sorry, something went wrong and I couldn't clone your voice.{% endif %}

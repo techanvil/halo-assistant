@@ -23,7 +23,7 @@ Open WebUI isn't involved: its models, tools and voice settings don't apply to t
 3. **Qwen4:** Add integration → llama.cpp, `http://127.0.0.1:8080/v1`, no key. It works with Gufo.
 4. **Speech:** Add integration → Wyoming Protocol, `127.0.0.1`, port `10300`. It appears as `openai` (speech-to-text) and `openai-streaming` (the voices). If you rename the entity IDs, do it before creating the assistant.
 5. **Assistant:** Settings → Voice assistants → Add assistant: Qwen4, the two Wyoming entries, voice `current`, "Prefer handling commands locally" on. Then **set it as preferred**: the Echo uses whichever is preferred.
-6. **Tools:** Settings → Voice assistants → Expose → add "Web search", "Run Python", "Play music", "Control music" and, if you use Sonarr and Radarr, "TV shows" and "Films", and for Plex on an Apple TV, "Play TV" and "Control TV", and "Change voice" and "Make voice". Scripts aren't exposed by default, and Qwen4 can't see them until they are.
+6. **Tools:** Settings → Voice assistants → Expose → add "Web search", "Run Python", "Play music", "Control music" and, if you use Sonarr and Radarr, "TV shows" and "Films", and for Plex on an Apple TV, "Play TV" and "Control TV", and "Change voice", "Make voice" and "Clone voice". Scripts aren't exposed by default, and Qwen4 can't see them until they are.
 7. **Wake word:** on the Echo's device page. Only "Alexa" is built in; the others come from the Echo's own settings page (`http://<echo>:28931`, Models → Download from Amazon). Sign it out of Amazon afterwards and save the models to a file.
 
 ### Instructions for Qwen4
@@ -67,9 +67,12 @@ halo voice create captain "An old Cornish sea captain with a rolling West Countr
 ```
 
 - `lfm3-female` is the default. If LFM3 isn't running, Kokoro's `bm_daniel` speaks instead.
-- **By asking:** `voices.yaml` in `config/home-assistant-packages/` gives Qwen4 two tools; expose "Change voice" and "Make voice". The reply already comes in the new voice.
+- **By asking:** `voices.yaml` in `config/home-assistant-packages/` gives Qwen4 three tools; expose "Change voice", "Make voice" and "Clone voice" (but not "Record voice", which Clone voice uses). The reply already comes in the new voice.
   - "Use the storyteller voice", "be the Scottish lady", "what voices have you got?", "go back to normal" (LFM3's female voice). Takes 1-4 s.
   - "Talk like a grumpy Glaswegian taxi driver" makes a new voice, in 12-16 s with nothing said meanwhile. Qwen4 writes the description and a few sentences in dialect for the recording. Delete ones you don't want with `halo voice remove`.
+  - "Clone my voice, call it Sam" records you. The Echo asks you to talk for about ten seconds, asks for more if it got under 6 s of speech, then answers in your voice. "Clone my voice again and replace Sam" redoes it. Only voices cloned this way can be replaced by asking.
+- **How cloning gets the sound:** Home Assistant doesn't pass audio to scripts, so speech goes to Qwen3-ASR through the voices service, which keeps it only while a recording is wanted. This adds no measurable delay. The recording and its transcript go in `~/.local/share/halo-models/voices`. The Echo's microphones add a steady hiss, only about 25 dB below the voice, which a clone copies, so DeepFilterNet cleans the recording first if it's installed (see halo-models' README). While recording, "Finished speaking detection" is set to Relaxed, so a pause of over 1.25 s ends a clip; the most in one go is 15 s.
+- **Old voice coming back:** Home Assistant caches fixed phrases by the voice's name, always `current`. The tools clear that cache; after `halo voice` in a terminal, run the "Clear TTS cache" action yourself if it matters.
 - **New voices** in `TTS_VOICES` (`config/speech-bridge.env`) only show up in Home Assistant after reloading the Wyoming integration. `current` doesn't need that.
 
 ## Music
