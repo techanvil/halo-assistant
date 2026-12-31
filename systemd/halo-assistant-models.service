@@ -1,4 +1,4 @@
-# Starts the model servers the assistant needs (Qwen4, speech-to-text, Kokoro) at boot, through
+# Starts the model servers the assistant needs (Qwen4, speech-to-text, voices) at boot, through
 # halo-models. Installed and enabled by install.sh. Needs lingering and access to the GPU:
 # see "Starting at boot" in the README.
 [Unit]

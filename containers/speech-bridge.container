@@ -1,5 +1,5 @@
 # Speech bridge: lets Home Assistant (Wyoming protocol) use the OpenAI-style speech servers from
-# halo-models: speech-to-text on :8081 and Kokoro on :8085. github.com/roryeckel/wyoming_openai
+# halo-models: speech-to-text on :8081 and the voices on :8089. github.com/roryeckel/wyoming_openai
 [Unit]
 Description=Speech bridge for Home Assistant (halo-assistant)
 

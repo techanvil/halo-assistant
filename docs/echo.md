@@ -8,7 +8,7 @@ Echo (wake word, microphones, speaker)
   -> Home Assistant -> speech-bridge -> Qwen3-ASR (GPU)     your words as text
                     -> Qwen4 (GPU)                          the reply; may call web_search, run_python,
                                                            play_music or control_music
-                    -> speech-bridge -> Kokoro (CPU)        spoken a sentence at a time
+                    -> speech-bridge -> LFM3-Audio (GPU)    spoken a sentence at a time
                     -> Music Assistant -> Echo, hi-fi...    music
 ```
 
@@ -21,8 +21,8 @@ Open WebUI isn't involved: its models, tools and voice settings don't apply to t
 1. Open `http://<host>:8123` straight away and create the owner account: the first visitor gets it.
 2. **Echo:** Settings → Devices & services → add the discovered ESPHome device. Its setup wizard ends in "Installation of apps is not supported"; that's normal in a container, so reload the page.
 3. **Qwen4:** Add integration → llama.cpp, `http://127.0.0.1:8080/v1`, no key. It works with Gufo.
-4. **Speech:** Add integration → Wyoming Protocol, `127.0.0.1`, port `10300`. It appears as `openai` (speech-to-text) and `openai-streaming` (Kokoro). If you rename the entity IDs, do it before creating the assistant.
-5. **Assistant:** Settings → Voice assistants → Add assistant: Qwen4, the two Wyoming entries, voice `bm_daniel`, "Prefer handling commands locally" on. Then **set it as preferred**: the Echo uses whichever is preferred.
+4. **Speech:** Add integration → Wyoming Protocol, `127.0.0.1`, port `10300`. It appears as `openai` (speech-to-text) and `openai-streaming` (the voices). If you rename the entity IDs, do it before creating the assistant.
+5. **Assistant:** Settings → Voice assistants → Add assistant: Qwen4, the two Wyoming entries, voice `current`, "Prefer handling commands locally" on. Then **set it as preferred**: the Echo uses whichever is preferred.
 6. **Tools:** Settings → Voice assistants → Expose → add "Web search", "Run Python", "Play music", "Control music" and, if you use Sonarr and Radarr, "TV shows" and "Films", and for Plex on an Apple TV, "Play TV" and "Control TV". Scripts aren't exposed by default, and Qwen4 can't see them until they are.
 7. **Wake word:** on the Echo's device page. Only "Alexa" is built in; the others come from the Echo's own settings page (`http://<echo>:28931`, Models → Download from Amazon). Sign it out of Amazon afterwards and save the models to a file.
 
@@ -49,12 +49,25 @@ ended that way without it, and one with it. Quoting the phrases to avoid seems t
 | Silence before Home Assistant decides you've finished | 0.7 s (Default), 1.25 s (Relaxed), 0.25 s (Aggressive) |
 | Speech-to-text | about 0.1 s for short requests, under 0.2 s if the LLM is busy with something else |
 | Qwen4's first token, prompt cached | about 0.1 s |
-| Kokoro's first audio | about 0.3 s. Long first sentences too, with `bm_daniel`: it speaks the first clause while generating the rest (see halo-models `docs/notes.md`) |
+| First sound of the reply | about 0.15 s with LFM3, 0.3-0.4 s with Kokoro |
 | Whole reply from Qwen4: simple fact / web search / calculation | 0.4-0.6 s / 2-2.5 s / 1-2.3 s |
 
 - **Cut off mid-sentence?** It's nearly always the 0.7 s of silence. Set "Finished speaking detection" to Relaxed on the Echo's device page. There's also a 15 s limit on a request, with no setting found.
 - **Exa:** `lite`, `fast`, `instant` and `auto` all took 0.3-0.9 s and returned same-day pages. `lite` and `instant` cost $4 per 1,000 searches, the others $7.
 - **`run_python` is for speed, not accuracy:** Qwen4 got all the test sums right without it, only slower (1.9-8.5 s against 0.9-2.3 s on seven harder ones).
+
+## Changing the voice
+
+With the assistant's voice set to `current`, the Echo follows halo-models:
+
+```
+halo voice               # list them; * marks the current one
+halo voice lfm3-male     # takes effect from the next reply
+```
+
+- `lfm3-female` is the default. If LFM3 isn't running, Kokoro's `bm_daniel` speaks instead.
+- **From Home Assistant:** `POST http://127.0.0.1:8089/voice` with `{"voice": "lfm3-male"}` does the same, so a script could offer it to Qwen4 as a tool. `GET` lists the voices.
+- **New voices** in `TTS_VOICES` (`config/speech-bridge.env`) only show up in Home Assistant after reloading the Wyoming integration. `current` doesn't need that.
 
 ## Music
 

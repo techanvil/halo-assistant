@@ -13,7 +13,7 @@ A voice assistant on the Strix Halo box, built on the model servers from
 | `open-webui` | 3000 (all interfaces) | Open WebUI v0.14.3 (slim image). Uses Qwen4 (:8080), speech-to-text (:8081) and Kokoro (:8085) from halo-models |
 | `open-terminal` | 8000 (127.0.0.1) | Open Terminal 0.19.4: the sandbox the model runs commands in |
 | `home-assistant` | 8123 (all interfaces) | Home Assistant 2026.12.3, the hub for an Echo Dot 2 running [echo-dot-assist](https://github.com/Gamer92000/echo-dot-assist). It uses Qwen4 through its llama.cpp integration (`http://127.0.0.1:8080/v1`) and speech through the bridge |
-| `speech-bridge` | 10300 (127.0.0.1) | [wyoming_openai](https://github.com/roryeckel/wyoming_openai) 0.11.0: gives Home Assistant the halo-models speech-to-text and Kokoro over the Wyoming protocol. Settings in `config/speech-bridge.env` |
+| `speech-bridge` | 10300 (127.0.0.1) | [wyoming_openai](https://github.com/roryeckel/wyoming_openai) 0.11.0: gives Home Assistant the halo-models speech-to-text and voices over the Wyoming protocol. Settings in `config/speech-bridge.env` |
 | `music-assistant` | 8095, 8097, 8927 (all interfaces) | [Music Assistant](https://music-assistant.io) 2.11.3: radio, Spotify and other music, played on the Echo and other speakers |
 | `music-search` | 8011 (127.0.0.1) | Finds songs in the library that fit a free-form request ("something chilled out"). About 300 MB of memory |
 | `bluetooth-bridge` | 8087, 8928 (all interfaces) | [Sendspin Bluetooth Bridge](https://github.com/trudenboy/sendspin-bt-bridge) 3.5.1: makes a Bluetooth speaker, such as a stock Echo, a Music Assistant player. Optional: [setup](docs/echo.md#bluetooth-to-a-stock-echo-being-tried) |
@@ -28,7 +28,7 @@ All are podman quadlets (systemd user services), with images pinned by digest. `
 ## Setup
 
 ```
-halo up assistant        # Qwen4, speech-to-text and Kokoro (from halo-models)
+halo up assistant        # Qwen4, speech-to-text and the voices (from halo-models)
 ./install.sh             # creates .env with random keys, installs and starts the containers
 halo-assistant status    # checks that everything answers
 ssh -L 3000:127.0.0.1:3000 <this host>   # on your laptop, then open http://localhost:3000
@@ -77,7 +77,7 @@ each time the container starts, to `VOICE_SILENCE_MS` in `config/open-webui.env`
 
 Heavy GPU work and NPU work at the same time can hang Strix Halo machines (see halo-models
 `docs/notes.md`). This setup doesn't use the NPU: speech-to-text and the LLM run on the
-GPU, and Kokoro on the CPU. The cloned voices in halo-models also run on the GPU, so they're safe to use,
+GPU, and so does the Echo's voice. The cloned voices in halo-models do too, so they're safe to use,
 but the LLM writes at about half speed while they're being generated.
 
 ## Web search on the Echo
