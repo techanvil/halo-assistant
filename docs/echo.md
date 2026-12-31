@@ -63,6 +63,7 @@ With the assistant's voice set to `current`, the Echo follows halo-models:
 ```
 halo voice               # list them; * marks the current one
 halo voice lfm3-male     # takes effect from the next reply
+halo voice create captain "An old Cornish sea captain with a rolling West Country accent."
 ```
 
 - `lfm3-female` is the default. If LFM3 isn't running, Kokoro's `bm_daniel` speaks instead.
