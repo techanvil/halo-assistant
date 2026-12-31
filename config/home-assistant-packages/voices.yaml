@@ -1,0 +1,110 @@
+# Lets you change the assistant's voice by asking, or describe a new one ("speak like an old pirate"). It works
+# through the voices service in halo-models, and only while the assistant's voice is set to "current". Offered to
+# the language model once the scripts are exposed to Assist.
+rest_command:
+  list_voices:
+    url: http://127.0.0.1:8089/voices
+    method: get
+    timeout: 10
+  change_voice:
+    url: http://127.0.0.1:8089/voice
+    method: post
+    timeout: 60
+    content_type: application/json
+    payload: >-
+      {{ {"voice": voice} | to_json }}
+  make_voice:
+    url: http://127.0.0.1:8089/voices
+    method: post
+    timeout: 120
+    content_type: application/json
+    payload: >-
+      {{ {"name": name, "description": description, "text": text} | to_json }}
+
+script:
+  change_voice:
+    alias: Change voice
+    description: >-
+      Change the voice you speak with to one that already exists, or find out which voices there are and which one you
+      are using. Use it when the user asks for another voice, a named voice or your normal voice. If none of the
+      existing voices is what they asked for, don't pick a different one: tell them, or use Make voice if they
+      described a new one. If they ask which voices there are, name the four or five most different ones by what they're
+      like, and say how many more there are. Your reply is already spoken in the new voice, so keep it to a few words.
+    icon: mdi:account-voice
+    mode: queued
+    fields:
+      voice:
+        name: Voice
+        description: >-
+          The voice in the user's words, such as "Daniel" or "the storyteller". For your normal voice, "standard".
+          Leave it out to get the list of voices.
+        selector:
+          text:
+    sequence:
+      - if: "{{ voice | default('', true) | trim == '' }}"
+        then:
+          - action: rest_command.list_voices
+            response_variable: result
+            continue_on_error: true
+        else:
+          - action: rest_command.change_voice
+            data:
+              voice: "{{ voice }}"
+            response_variable: result
+            continue_on_error: true
+      - variables:
+          answer: >-
+            {% if result is defined and result.content is mapping %}{{ result.content }}
+            {% else %}{{ {"error": "The voice server isn't answering. Tell the user you couldn't change the voice."} }}{% endif %}
+      - stop: Voice changed
+        response_variable: answer
+
+  make_voice:
+    alias: Make voice
+    description: >-
+      Make a new voice from a description and start speaking with it. Use it only when the user asks for a new voice or
+      describes one that doesn't exist yet, such as "talk like an old pirate". For a voice that exists, use Change
+      voice. It takes about ten seconds. Your reply is already spoken in the new voice, so keep it to a few words.
+    icon: mdi:account-voice
+    mode: queued
+    fields:
+      name:
+        name: Name
+        description: One or two plain words to ask for it by later, such as "pirate" or "sea captain".
+        required: true
+        selector:
+          text:
+      description:
+        name: Description
+        description: >-
+          One sentence on what the voice is like: age, man or woman, accent, tone and manner. Keep what the user said
+          and fill in the rest. For example "An old Cornish sea captain with a warm, weathered voice and a rolling West
+          Country accent."
+        required: true
+        selector:
+          text:
+      text:
+        name: Text
+        description: >-
+          What this person says in the recording the voice is made from: two or three sentences, 25 to 45 words, about
+          everyday things. Write it the way they would talk, with the words and spelling of their dialect, as that makes the
+          accent stronger. Always in English: only dialect words you are sure of, never made-up or foreign ones. No numbers or
+          stage directions.
+        required: true
+        selector:
+          text:
+            multiline: true
+    sequence:
+      - action: rest_command.make_voice
+        data:
+          name: "{{ name }}"
+          description: "{{ description }}"
+          text: "{{ text | default('', true) }}"
+        response_variable: result
+        continue_on_error: true
+      - variables:
+          answer: >-
+            {% if result is defined and result.content is mapping %}{{ result.content }}
+            {% else %}{{ {"error": "The voice server isn't answering. Tell the user you couldn't make the voice."} }}{% endif %}
+      - stop: Voice made
+        response_variable: answer
