@@ -234,7 +234,12 @@ script:
       - if: "{{ not pick }}"
         then:
           - variables:
-              answer: {error: Nothing matching was found. Tell the user.}
+              # Say what was missing: with only "nothing was found", Qwen4 blamed the player.
+              answer:
+                error: >-
+                  {{ {'radio': 'radio station', 'liked': 'playlist', 'request': 'song in the library fitting'}.get(kind, kind) | capitalize }}
+                  not found: "{{ wanted }}". The player {{ state_attr(player, 'friendly_name') }} was found and is working.
+                  Tell the user what couldn't be found, by name.
           - stop: Not found
             response_variable: answer
       # One place at a time. Stop the others first, because Spotify refuses to play in two places. Only what
